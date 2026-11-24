@@ -966,8 +966,10 @@ def test_gate_and_list_predicate_agree_on_every_job_state(flow):
     cases["unstamped"] = flow.completed(a)
     flow.sql("UPDATE report_extractions SET confirmed_at = NULL, confirmed_by = NULL WHERE job_id = :j",
              j=cases["unstamped"])
+    cases["completed_superseded_row"] = flow.completed(a)              # gate step 5: the row itself must be COMPLETED
+    flow.sql("UPDATE reports SET status = 'SUPERSEDED' WHERE celery_task_id = :j", j=cases["completed_superseded_row"])
     expected = {"confirmed": True, "superseded": False, "legacy": False, "scoring_with_row": False,
-                "unstamped": False}
+                "unstamped": False, "completed_superseded_row": False}
 
     async def via_async(db):
         out = {}
