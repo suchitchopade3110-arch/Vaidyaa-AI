@@ -18,6 +18,8 @@ from app.db.session import get_db
 from app.models.async_job import AsyncJobRecord
 from app.schemas.report import ReportAsyncResponse, ReportTypeEnum
 from app.schemas.job import JobStatus
+from app.services.review import states as review_states
+from app.services.review.gate import REPORT_PIPELINE, GateRefusal, require_confirmed_result
 from app.workers.pipeline_tasks import analyze_report_task
 from app.workers.celery_app import celery_app
 
@@ -114,11 +116,33 @@ async def submit_report_analysis(
     }
 
 
+GENERIC_FAILURE = "The analysis failed. See server logs for details."
+
+
 @router.get("/status/{task_id}", response_model=JobStatus)
 @router.get("/report/status/{task_id}", response_model=JobStatus)
-async def get_report_status(task_id: str, _owner: AsyncJobRecord = Depends(require_job_owner)):
-    """Poll report analysis job status."""
+async def get_report_status(
+    task_id: str,
+    _owner: AsyncJobRecord = Depends(require_job_owner),
+    db: AsyncSession = Depends(get_db),
+):
+    """Poll report analysis job status. Report jobs: the stored P2 state (queued, extracting, awaiting_review,
+    scoring, completed, failed); never a result. ``result_url`` is set only once a confirmed result exists."""
     request_id = str(uuid.uuid4())
+    if _owner.pipeline == REPORT_PIPELINE:
+        status_ = review_states.normalize(_owner.status)
+        response = JobStatus(request_id=request_id, task_id=task_id, status=status_,
+                             progress_pct=int(round(review_states.progress(status_) * 100)))
+        if status_ == review_states.COMPLETED:
+            try:
+                await require_confirmed_result(db, _owner)
+                response.result_url = f"/api/v1/analyze/report/report/result/{task_id}"
+            except GateRefusal as refusal:
+                response.error = refusal.message
+        elif status_ in (review_states.FAILED, review_states.LOW_QUALITY):
+            response.error = GENERIC_FAILURE
+        return response
+
     result = AsyncResult(task_id, app=celery_app)
     state = result.state
     meta = result.info or {}
@@ -137,19 +161,34 @@ async def get_report_status(task_id: str, _owner: AsyncJobRecord = Depends(requi
             result_url=f"/api/v1/analyze/report/result/{task_id}",
         )
     elif state == "FAILURE":
-        return JobStatus(request_id=request_id, task_id=task_id, status="failed", error=str(meta))
+        # Raw worker exceptions can carry SQL, paths or PHI (S10).
+        return JobStatus(request_id=request_id, task_id=task_id, status="failed", error=GENERIC_FAILURE)
     return JobStatus(request_id=request_id, task_id=task_id, status=state.lower())
 
 
 @router.get("/{task_id}")
-async def get_report_combined(task_id: str, _owner: AsyncJobRecord = Depends(require_job_owner)):
-    """Combined status and result endpoint for the frontend."""
+async def get_report_combined(
+    task_id: str,
+    _owner: AsyncJobRecord = Depends(require_job_owner),
+    db: AsyncSession = Depends(get_db),
+):
+    """Combined status and result endpoint for the frontend. Report jobs: ``{status, task_id, id}`` until the job
+    completed from a confirmed extraction; then the confirmed result (S1 gate)."""
+    if _owner.pipeline == REPORT_PIPELINE:
+        status_ = review_states.normalize(_owner.status)
+        if status_ == review_states.COMPLETED:
+            return await require_confirmed_result(db, _owner)
+        body = {"status": status_, "task_id": task_id, "id": task_id}
+        if status_ in (review_states.FAILED, review_states.LOW_QUALITY):
+            body["error"] = GENERIC_FAILURE
+        return body
+
     result = AsyncResult(task_id, app=celery_app)
     state = result.state
 
     if state == "SUCCESS":
         return result.result
-    
+
     return {
         "status": state.lower(),
         "task_id": task_id,
@@ -158,8 +197,18 @@ async def get_report_combined(task_id: str, _owner: AsyncJobRecord = Depends(req
 
 
 @router.get("/report/result/{task_id}")
-async def get_report_result(task_id: str, _owner: AsyncJobRecord = Depends(require_job_owner)):
-    """Retrieve completed report analysis result."""
+async def get_report_result(
+    task_id: str,
+    _owner: AsyncJobRecord = Depends(require_job_owner),
+    db: AsyncSession = Depends(get_db),
+):
+    """Retrieve a completed report analysis result. Report jobs: 409 until the job completed from a confirmed
+    extraction (EXTRACTION_NOT_CONFIRMED, JOB_NOT_COMPLETE, LEGACY_UNCONFIRMED, RESULT_UNAVAILABLE; AC-1.1)."""
+    if _owner.pipeline == REPORT_PIPELINE:
+        data = dict(await require_confirmed_result(db, _owner))
+        data["request_id"] = str(uuid.uuid4())
+        return data
+
     result = AsyncResult(task_id, app=celery_app)
     if result.state != "SUCCESS":
         raise HTTPException(

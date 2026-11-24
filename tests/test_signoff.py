@@ -60,8 +60,12 @@ class _State:
 
 
 class _Record:
-    def __init__(self, status="queued"):
+    """An image job: these unit tests pin the Celery-outcome path. Report jobs are signed off through the S1
+    gate on database truth (tests/test_extraction_review.py)."""
+
+    def __init__(self, status="queued", pipeline="image"):
         self.status = status
+        self.pipeline = pipeline
 
 
 @pytest.fixture

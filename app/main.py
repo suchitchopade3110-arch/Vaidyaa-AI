@@ -36,7 +36,6 @@ from app.routes import (
     patient_history_routes,
     pdf_reports,
     qr_reports,
-    text_routes,
     websocket_routes,
 )
 
@@ -152,7 +151,8 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.state.limiter = limiter
 
 app.include_router(api_router, prefix="/api/v1")
-app.include_router(text_routes.router, prefix="/api", tags=["Direct Text Pipeline"])
+# POST /api/text (app/routes/text_routes.py) is deliberately NOT registered: it returned a "diagnosis", anomalies
+# and SHAP from unconfirmed free text, an S1 hole (plans/P2.md F3). The module goes with FR-9.5 (P6).
 app.include_router(websocket_routes.router)
 app.include_router(patient_history_routes.router)
 app.include_router(auth.router, prefix="/auth", tags=["auth"])

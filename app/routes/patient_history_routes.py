@@ -13,6 +13,7 @@ from app.core.ownership import is_admin
 from app.db.session import get_db
 from app.models.report import Report
 from app.services.patient_history_service import (
+    confirmed_only,
     owned_by,
     compare_reports,
     get_longitudinal_trend,
@@ -24,7 +25,8 @@ router = APIRouter(prefix="/patients", tags=["Patient History"])
 
 
 def _scope(user: dict) -> uuid.UUID | None:
-    """Whose reports this caller may read; None = unrestricted (admin).
+    """Whose reports this caller may read; None = unrestricted (admin). Every
+    caller, admins included, sees confirmed results only (S1).
 
     Patients have no owner column, so access follows the jobs that produced
     each report (Report.celery_task_id -> async_jobs.user_id). Before this,
@@ -54,7 +56,8 @@ async def _load_patient_report(report_id: str, patient_id: str, db: AsyncSession
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid patient_id or report_id") from exc
 
-    query = select(Report).where(Report.id == report_uuid, Report.patient_id == patient_uuid)
+    # Only confirmed results (S1): an unconfirmed, legacy or superseded report is "not found".
+    query = select(Report).where(Report.id == report_uuid, Report.patient_id == patient_uuid, confirmed_only())
     if owner is not None:
         query = query.where(owned_by(owner))
     report = (await db.execute(query)).scalar_one_or_none()

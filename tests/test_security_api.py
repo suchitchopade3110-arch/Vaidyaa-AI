@@ -46,6 +46,7 @@ if not _DB_OK:
 
 from app.main import app  # noqa: E402  (import after the DB probe)
 from app.models.async_job import AsyncJobRecord  # noqa: E402
+from app.models.extraction import ReportExtraction  # noqa: E402
 from app.models.report import Report  # noqa: E402
 from app.models.sign_off import SignOff  # noqa: E402
 from app.models.user import User  # noqa: E402
@@ -79,7 +80,8 @@ def _job(owner: str, pipeline: str = "report") -> str:
     return job_id
 
 
-def _report(job_id: str, patient_id: uuid.UUID | None = None, risk: float = 10.0) -> uuid.UUID:
+def _report(job_id: str, patient_id: uuid.UUID | None = None, risk: float = 10.0,
+            analysis_result: dict | None = None) -> uuid.UUID:
     report_id = uuid.uuid4()
     with Session(_engine) as s:
         if patient_id is not None:
@@ -88,9 +90,32 @@ def _report(job_id: str, patient_id: uuid.UUID | None = None, risk: float = 10.0
                 {"id": str(patient_id), "code": f"P-{str(patient_id)[:8]}"},
             )
         s.add(Report(id=report_id, patient_id=patient_id, report_type="lab", status="COMPLETED",
-                     risk_score=risk, celery_task_id=job_id))
+                     risk_score=risk, celery_task_id=job_id, analysis_result=analysis_result))
         s.commit()
     return report_id
+
+
+def _confirmed_job(owner: str, status: str = "completed") -> str:
+    """A P2 report job whose extraction a clinician confirmed (the S1 stamp is set). With the default status it
+    is a completed job; pass status="scoring" for one the scoring task has yet to finish. Sign-off, QR and
+    history serve report jobs only in this state (plans/P2.md section 5)."""
+    job_id = str(uuid.uuid4())
+    with Session(_engine) as s:
+        s.add(AsyncJobRecord(id=job_id, user_id=uuid.UUID(owner), org_id=uuid.UUID(owner), pipeline="report",
+                             status=status))
+        s.flush()
+        s.add(ReportExtraction(job_id=job_id, file_path="/nonexistent/report.pdf", file_kind="pdf",
+                               confirmed_by=uuid.UUID(owner), confirmed_at=datetime.now(timezone.utc)))
+        s.commit()
+    return job_id
+
+
+def _confirmed_report(owner: str, patient_id: uuid.UUID | None = None, risk: float = 10.0) -> tuple[str, uuid.UUID]:
+    """A completed, confirmed report job with its COMPLETED reports row: (job id, report id)."""
+    job_id = _confirmed_job(owner)
+    result = {"status": "completed", "confirmed": True, "job_id": job_id, "risk_score": risk, "risk_label": "low",
+              "lab_values": [], "anomalies": [], "patient_id": str(patient_id) if patient_id else None}
+    return job_id, _report(job_id, patient_id, risk=risk, analysis_result=result)
 
 
 def _sign(job_id: str, clinician: str) -> None:
@@ -140,8 +165,7 @@ def test_qr_mint_requires_authentication(users):
 
 def test_qr_mint_for_another_users_report_is_404(users):
     a, b = users
-    job = _job(a)
-    report_id = _report(job)
+    job, report_id = _confirmed_report(a)
     _sign(job, a)
     for ident in (job, str(report_id)):
         r = client.get(f"/reports/{ident}/qr", headers=_h(b))
@@ -150,15 +174,13 @@ def test_qr_mint_for_another_users_report_is_404(users):
 
 def test_qr_mint_owner_signed_report_ok_unsigned_blocked(users):
     a, _ = users
-    signed = _job(a)
-    _report(signed)
+    signed, _ = _confirmed_report(a)
     _sign(signed, a)
     r = client.get(f"/reports/{signed}/qr", headers=_h(a))
     assert r.status_code == 200
     assert r.headers["content-type"] == "image/png"
 
-    unsigned = _job(a)
-    _report(unsigned)
+    unsigned, _ = _confirmed_report(a)
     r = client.get(f"/reports/{unsigned}/qr", headers=_h(a))
     assert r.status_code == 403
     assert r.json()["error"]["code"] == "NOT_SIGNED_OFF"
@@ -182,15 +204,20 @@ def test_sign_off_rejects_another_users_job(users, celery_success):
 
 def test_sign_off_rejects_unfinished_job(users):
     a, _ = users
-    job = _job(a)  # never dispatched -> Celery reports PENDING
+    job = _job(a, "image")  # never dispatched -> Celery reports PENDING
     r = client.post(f"/api/v1/jobs/{job}/sign-off", json={"model_versions": "x"}, headers=_h(a))
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "JOB_NOT_COMPLETE"
+    # A report job is read from the database: queued means its extraction is not confirmed yet (S1).
+    report_job = _job(a)
+    r = client.post(f"/api/v1/jobs/{report_job}/sign-off", json={"model_versions": "x"}, headers=_h(a))
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "EXTRACTION_NOT_CONFIRMED"
 
 
 def test_sign_off_owner_ok_then_duplicate_409(users, celery_success):
     a, _ = users
-    job = _job(a)
+    job, _ = _confirmed_report(a)
     r = client.post(f"/api/v1/jobs/{job}/sign-off", json={"model_versions": "xgb:v1"}, headers=_h(a))
     assert r.status_code == 201, r.text
     r = client.post(f"/api/v1/jobs/{job}/sign-off", json={"model_versions": "xgb:v1"}, headers=_h(a))
@@ -199,7 +226,7 @@ def test_sign_off_owner_ok_then_duplicate_409(users, celery_success):
 
 def test_admin_may_sign_off_any_job(users, celery_success):
     a, b = users  # noqa: F841
-    job = _job(a)
+    job, _ = _confirmed_report(a)
     admin = _user(role="admin")
     r = client.post(f"/api/v1/jobs/{job}/sign-off", json={"model_versions": "x"}, headers=_h(admin, role="admin"))
     assert r.status_code == 201, r.text
@@ -209,7 +236,7 @@ def test_admin_may_sign_off_any_job(users, celery_success):
 
 def test_viewer_role_cannot_sign_off(users, celery_success):
     a, _ = users
-    job = _job(a)
+    job, _ = _confirmed_report(a)
     r = client.post(f"/api/v1/jobs/{job}/sign-off", json={"model_versions": "x"}, headers=_h(a, role="viewer"))
     assert r.status_code == 403
 
@@ -220,8 +247,8 @@ def test_viewer_role_cannot_sign_off(users, celery_success):
 def test_patient_history_is_scoped_to_callers_jobs(users):
     a, b = users
     patient = uuid.uuid4()
-    a_report = _report(_job(a), patient, risk=11)
-    b_report = _report(_job(b), patient, risk=22)
+    _, a_report = _confirmed_report(a, patient, risk=11)
+    _, b_report = _confirmed_report(b, patient, risk=22)
 
     r = client.get(f"/patients/{patient}/history", headers=_h(a))
     assert r.status_code == 200
@@ -247,8 +274,8 @@ def test_worker_history_merge_only_includes_submitters_reports(users):
 
     a, b = users
     patient = uuid.uuid4()
-    a_old = _report(_job(a), patient)
-    _report(_job(b), patient)
+    _, a_old = _confirmed_report(a, patient)
+    _confirmed_report(b, patient)
     current_job = _job(a)
 
     rows = get_patient_history_sync(str(patient), limit=5, owner_job_id=current_job)
@@ -327,7 +354,7 @@ def test_failed_analysis_cannot_be_signed_off(users, monkeypatch, inner):
     # Celery SUCCESS only means the task returned; the pipeline reports its
     # own failure in the payload, and that must not be signable/shareable.
     a, _ = users
-    job = _job(a)
+    job = _job(a, "image")  # Celery-outcome path; report jobs: tests/test_extraction_review.py
     _celery(monkeypatch, "SUCCESS", {"status": inner, "error": "Quality gate"})
     r = client.post(f"/api/v1/jobs/{job}/sign-off", json={"model_versions": "x"}, headers=_h(a))
     assert r.status_code == 409
@@ -342,7 +369,7 @@ def _set_status(job_id: str, status: str) -> None:
 
 def test_sign_off_after_result_expiry_uses_stored_outcome(users, monkeypatch):
     a, _ = users
-    done, failed = _job(a), _job(a)
+    done, failed = _job(a, "image"), _job(a, "image")  # report jobs never read Celery at all
     _set_status(done, "completed")
     _set_status(failed, "failed")
     _celery(monkeypatch, "PENDING")  # Celery has forgotten both results
@@ -422,8 +449,7 @@ def _signed_report_with_qr_token(a: str) -> tuple[str, str]:
     from app.db.session import AsyncSessionLocal
     from app.services.qr_service import generate_report_token
 
-    job = _job(a)
-    _report(job)
+    job, _ = _confirmed_report(a)
     _sign(job, a)
 
     async def mint():
@@ -452,18 +478,19 @@ def test_qr_token_survives_a_failed_pdf_render(users, monkeypatch):
 
 
 def test_report_result_is_persisted_and_serves_after_celery_expiry(users):
-    from app.workers.pipeline_tasks import analyze_report_task
+    from app.services.review import store
 
     a, _ = users
-    job = _job(a)
+    job = _confirmed_job(a, status="scoring")
     patient = str(uuid.uuid4())
-    result = {"status": "completed", "job_id": job, "patient_id": patient, "pipeline_type": "report",
-              "panel_type": "cbc", "risk_score": 72.5, "risk_label": "high",
+    result = {"status": "completed", "confirmed": True, "job_id": job, "patient_id": patient,
+              "pipeline_type": "report", "panel_type": "cbc", "risk_score": 72.5, "risk_label": "high",
               "lab_values": [{"test": "Hemoglobin", "result": 6.1, "unit": "g/dL", "flag": "LOW"}],
               "anomalies": [{"field": "Hemoglobin", "direction": "LOW"}], "explanation": "Severe anaemia",
               "uncertainty_flag": False, "sources": []}
-    analyze_report_task.on_success(result, job, (), {})
-    analyze_report_task.on_success(result, job, (), {})  # idempotent: no duplicate row
+    store.complete_scoring(job, result)  # P2: the only writer of report results (plans/P2.md section 5.2)
+    with pytest.raises(store.InvalidTransition):
+        store.complete_scoring(job, result)  # idempotent: a repeat is refused, no duplicate row
 
     with Session(_engine) as s:
         rows = s.execute(text("SELECT risk_score, patient_id FROM reports WHERE celery_task_id=:j"), {"j": job}).all()
@@ -481,7 +508,7 @@ def test_single_job_status_reports_pipeline_outcome_and_survives_expiry(users, m
     import app.api.v1.routes.jobs as jobs_mod
 
     a, _ = users
-    failed, expired = _job(a), _job(a)
+    failed, expired = _job(a, "image"), _job(a, "image")  # report jobs: tests/test_extraction_review.py
     _set_status(expired, "completed")
 
     class _R:
@@ -502,7 +529,7 @@ def test_worker_exception_text_is_not_returned_to_client(users, monkeypatch):
     import app.api.v1.routes.jobs as jobs_mod
 
     a, _ = users
-    job = _job(a)
+    job = _job(a, "image")  # the Celery FAILURE path; report jobs never read Celery
 
     class _Failed:
         state, result = "FAILURE", None

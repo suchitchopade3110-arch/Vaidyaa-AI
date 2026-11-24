@@ -10,6 +10,7 @@ from app.core.auth import get_current_user
 from app.core.config import settings
 from app.core.ownership import get_owned_job
 from app.db.session import get_db
+from app.services.review.gate import GateRefusal
 from app.services.qr_service import (
     ALGORITHM,
     burn_report_token,
@@ -50,6 +51,18 @@ def _public_base_url(request: Request) -> str:
     return str(request.base_url).rstrip("/")
 
 
+async def _log_refusal(db: AsyncSession, payload: dict, request: Request, action: str) -> None:
+    await log_qr_scan(
+        db,
+        token_id=payload.get("token_id"),
+        report_id=payload.get("report_id"),
+        patient_id=payload.get("patient_id"),
+        action=action,
+        ip_address=_client_host(request),
+        user_agent=request.headers.get("user-agent"),
+    )
+
+
 @router.get("/{report_id}/qr")
 async def get_report_qr(
     report_id: str,
@@ -58,6 +71,10 @@ async def get_report_qr(
     user: dict = Depends(get_current_user),
 ):
     """Generate a signed QR PNG for a completed, signed-off report.
+
+    Order of refusals: not yours / unknown -> 404; report job not completed
+    from a confirmed extraction -> 409 (S1 gate, AC-1.1); not signed off ->
+    403 NOT_SIGNED_OFF.
 
     Minting a share link is an authenticated, owner-only action: the QR
     token it produces lets ANYONE holding it download the report PDF
@@ -104,10 +121,18 @@ async def report_preview(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """Validate a QR token without consuming it and return preview-card data."""
+    """Validate a QR token without consuming it and return preview-card data.
+
+    A report that is not completed from a confirmed, signed-off extraction
+    answers 403 NOT_AVAILABLE (S1; existing tokens of legacy jobs included).
+    """
     payload = await validate_report_token(token, db, burn=False)
     report_id = payload["report_id"]
-    summary = await get_report_summary(report_id, db)
+    try:
+        summary = await get_report_summary(report_id, db)
+    except GateRefusal:
+        await _log_refusal(db, payload, request, "preview_denied")
+        raise
 
     await log_qr_scan(
         db,
@@ -142,11 +167,17 @@ async def download_report_pdf(
     """Consume a one-time QR token and stream the report PDF.
 
     The token is spent only once the PDF exists, so a rendering failure
-    leaves it usable for a retry.
+    leaves it usable for a retry. A report that is not completed from a
+    confirmed, signed-off extraction answers 403 NOT_AVAILABLE and the
+    token is not spent.
     """
     payload = await validate_report_token(token, db, burn=False)
     report_id = payload["report_id"]
-    pdf_bytes = await get_report_pdf_bytes(report_id, db)
+    try:
+        pdf_bytes = await get_report_pdf_bytes(report_id, db)
+    except GateRefusal:
+        await _log_refusal(db, payload, request, "download_denied")
+        raise
     await burn_report_token(payload, db)
 
     await log_qr_scan(

@@ -1,4 +1,10 @@
-"""Phase 3 patient history helpers for report comparisons and trends."""
+"""Phase 3 patient history helpers for report comparisons and trends.
+
+P2 (S1, plans/P2.md section 4.8): history, compare, trend, latest and the scorer's history reader only ever see
+confirmed results: reports whose job completed from a confirmed extraction and whose row is not superseded
+(``app.services.review.gate.confirmed_report_clause`` / ``CONFIRMED_REPORT_SQL``). Legacy (pre-P2) and
+superseded reports are excluded; nothing is deleted.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.async_job import AsyncJobRecord
 from app.models.report import Report
+from app.services.review.gate import CONFIRMED_REPORT_SQL, confirmed_report_clause
 
 
 def owned_by(owner_user_id: uuid.UUID):
@@ -20,6 +27,11 @@ def owned_by(owner_user_id: uuid.UUID):
     return Report.celery_task_id.in_(
         select(AsyncJobRecord.id).where(AsyncJobRecord.user_id == owner_user_id)
     )
+
+
+def confirmed_only():
+    """SQL filter: the report is a readable confirmed result (the S1 gate's predicate)."""
+    return confirmed_report_clause()
 
 
 def _coerce_uuid(value: str) -> uuid.UUID | None:
@@ -65,17 +77,18 @@ async def get_patient_history(
     db: AsyncSession,
     owner_user_id: Optional[uuid.UUID] = None,
 ) -> list[dict[str, Any]]:
-    """Return recent reports for a patient from newest to oldest.
+    """Return recent confirmed reports for a patient from newest to oldest.
 
     `owner_user_id` restricts results to reports produced by that user's
     jobs (Report.celery_task_id -> async_jobs.user_id). Pass None only for
-    admin / internal callers.
+    admin / internal callers. Unconfirmed, legacy and superseded reports are
+    never returned, whoever asks (S1).
     """
     patient_uuid = _coerce_uuid(patient_id)
     if patient_uuid is None:
         return []
 
-    query = select(Report).where(Report.patient_id == patient_uuid)
+    query = select(Report).where(Report.patient_id == patient_uuid, confirmed_only())
     if owner_user_id is not None:
         query = query.where(owned_by(owner_user_id))
     result = await db.execute(
@@ -91,6 +104,9 @@ def get_patient_history_sync(patient_id: str, limit: int = 5, owner_job_id: Opti
     `owner_job_id` are returned. `patient_id` is a user-supplied form field,
     so without this any user could pull another user's reports for that
     patient into their own job result. No owner job -> no history.
+
+    Only confirmed, completed, non-superseded results (SR-08): an unconfirmed
+    or legacy report never feeds a history comparison (S1).
     """
     if not owner_job_id:
         return []
@@ -117,6 +133,7 @@ def get_patient_history_sync(patient_id: str, limit: int = 5, owner_job_id: Opti
                     WHERE r.patient_id = %s
                       AND a.user_id = (SELECT user_id FROM async_jobs WHERE id = %s)
                       AND r.celery_task_id <> %s
+                      AND """ + CONFIRMED_REPORT_SQL + """
                     ORDER BY r.created_at DESC
                     LIMIT %s
                     """,

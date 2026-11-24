@@ -14,35 +14,14 @@ from app.db.session import get_db
 from app.models.async_job import AsyncJobRecord
 from app.models.sign_off import SignOff
 from app.services.pdf_report import generate_report_pdf
+from app.services.review.gate import REPORT_PIPELINE, require_confirmed_result
 from app.workers.celery_app import celery_app
 
 router = APIRouter()
 DISCLAIMER_HEADER = "AI-assisted analysis. NOT diagnostic."
 
 
-# Path param renamed job_id -> task_id (URL itself is unchanged — it's a
-# positional segment; this only affects the internal binding name) so it
-# matches what `require_job_owner` expects to find in the path.
-@router.get("/report/{task_id}/pdf")
-async def download_pdf_report(
-    task_id: str,
-    _owner: AsyncJobRecord = Depends(require_job_owner),
-    db: AsyncSession = Depends(get_db),
-):
-    """
-    Fetch a completed Celery job result and stream it as a PDF download.
-    Returns 425 if the job is not yet complete.
-
-    REG-02: does not block the download on a missing sign-off — it stamps
-    a "DRAFT — NOT REVIEWED" watermark across every page instead, per the
-    requirement's own watermark acceptance criterion. QR sharing
-    (app/routes/qr_reports.py) is the harder gate: that one refuses
-    outright, since it's the un-authenticated, patient-facing path.
-    """
-    job_id = task_id
-    signoff_result = await db.execute(select(SignOff).where(SignOff.job_id == job_id))
-    is_signed = signoff_result.scalars().first() is not None
-
+def _celery_result_or_raise(job_id: str) -> dict:
     result = AsyncResult(job_id, app=celery_app)
 
     if not result.ready():
@@ -66,8 +45,41 @@ async def download_pdf_report(
                 "retryable": False,
             },
         )
+    return result.result or {}
 
-    job_result = result.result or {}
+
+# Path param renamed job_id -> task_id (URL itself is unchanged — it's a
+# positional segment; this only affects the internal binding name) so it
+# matches what `require_job_owner` expects to find in the path.
+@router.get("/report/{task_id}/pdf")
+async def download_pdf_report(
+    task_id: str,
+    _owner: AsyncJobRecord = Depends(require_job_owner),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Stream a completed job's result as a PDF download.
+
+    Report jobs (S1, AC-1.1): the data is the confirmed result from the
+    database, through the gate; before that the route answers 409
+    (EXTRACTION_NOT_CONFIRMED, JOB_NOT_COMPLETE, LEGACY_UNCONFIRMED,
+    RESULT_UNAVAILABLE). Image jobs: the Celery result; 425 while running.
+
+    REG-02: does not block the download on a missing sign-off — it stamps
+    a "DRAFT — NOT REVIEWED" watermark across every page instead, per the
+    requirement's own watermark acceptance criterion. QR sharing
+    (app/routes/qr_reports.py) is the harder gate: that one refuses
+    outright, since it's the un-authenticated, patient-facing path.
+    """
+    job_id = task_id
+    signoff_result = await db.execute(select(SignOff).where(SignOff.job_id == job_id))
+    is_signed = signoff_result.scalars().first() is not None
+
+    if _owner.pipeline == REPORT_PIPELINE:
+        job_result = await require_confirmed_result(db, _owner)
+    else:
+        job_result = _celery_result_or_raise(job_id)
+
     report_data = {
         "report_type": job_result.get("report_type") or job_result.get("pipeline_type") or job_result.get("image_type") or "lab",
         "patient_id": job_result.get("patient_id", "Anonymous"),
