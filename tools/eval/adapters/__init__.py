@@ -31,8 +31,20 @@ def _engine_floor_v0(**kwargs: Any) -> Any:
     return EngineFloorScorerV0(**kwargs)
 
 
-ADAPTERS: dict[str, Callable[..., Any]] = {"pipeline_v0": _pipeline_v0}
-SCORERS: dict[str, Callable[..., Any]] = {"engine_floor_v0": _engine_floor_v0}
+def _extracted_rows(**kwargs: Any) -> Any:
+    from tools.eval.adapters.extracted_rows import ExtractedRowsAdapter
+
+    return ExtractedRowsAdapter(**kwargs)
+
+
+def _confirmed_v1(**kwargs: Any) -> Any:
+    from tools.eval.adapters.extracted_rows import ConfirmedV1Scorer
+
+    return ConfirmedV1Scorer(**kwargs)
+
+
+ADAPTERS: dict[str, Callable[..., Any]] = {"pipeline_v0": _pipeline_v0, "extracted_rows": _extracted_rows}
+SCORERS: dict[str, Callable[..., Any]] = {"engine_floor_v0": _engine_floor_v0, "confirmed_v1": _confirmed_v1}
 
 
 def get_adapter(name: str = DEFAULT_ADAPTER, **kwargs: Any) -> Any:
