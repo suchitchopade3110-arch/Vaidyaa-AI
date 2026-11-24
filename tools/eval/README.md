@@ -99,9 +99,9 @@ test only, except crash counts, legibility and M1 components.
 ## Adapter and scorer swap point (P2, plan 14)
 
 Adapters and scorers are reached only through the registries in `tools/eval/adapters/__init__.py`
-(`ADAPTERS`, `SCORERS`; `--adapter`, `--scorer`; defaults `pipeline_v0` and `engine_floor_v0`), and only
+(`ADAPTERS`, `SCORERS`; `--adapter`, `--scorer`; defaults `extracted_rows` and `confirmed_v1` since P2 T17; `pipeline_v0` and `engine_floor_v0` stay registered but cannot observe the P2 product), and only
 `run.py` imports them. The interface is `adapters/base.py` (`EvalJob`, `ExtractionResult`, `ExtractedRow`).
-P2 registers `extracted_rows` and the `confirmed_v1` scorer, then re-baselines with a DECISIONS line. GT, matching,
+P2 T17 registered `extracted_rows` (the product's `extract_report`, rows 1:1) and `confirmed_v1` (the product's `rows.apply_row_edit` and `score_confirmed_rows`) and re-baselined with a DECISIONS line. GT, matching,
 metric definitions and targets stay untouched. Judge-side and GT-side modules must not import `app` or the adapters.
 
 ## Determinism

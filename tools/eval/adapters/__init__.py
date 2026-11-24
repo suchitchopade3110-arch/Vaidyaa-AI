@@ -5,7 +5,9 @@ entry is a factory that imports its module when called, so importing the registr
 imports the product and the hermetic environment can be set first. Judge-side and GT-side modules never import
 this package (GN-11); they use the result objects by duck typing (see ``base``).
 
-P2 adds ``extracted_rows`` -> ``ExtractedRowsAdapter`` and ``confirmed_v1`` -> its scorer here. The oracle
+P2 T17 registers ``extracted_rows`` -> ``ExtractedRowsAdapter`` and ``confirmed_v1`` -> ``ConfirmedV1Scorer`` here and makes
+them the defaults; ``pipeline_v0`` / ``engine_floor_v0`` stay registered but cannot observe the P2 product (its
+``run_report_pipeline`` is extract + score, two engine passes, which v0's fidelity guard refuses by design). The oracle
 ``tools.eval.clinical.ClinicalRulesScorer`` is deliberately not registered: it is for metric unit tests and
 M5-oracle only, never the active ``--scorer`` (plan 6.4).
 """
@@ -15,8 +17,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-DEFAULT_ADAPTER = "pipeline_v0"
-DEFAULT_SCORER = "engine_floor_v0"
+DEFAULT_ADAPTER = "extracted_rows"
+DEFAULT_SCORER = "confirmed_v1"
 
 
 def _pipeline_v0(**kwargs: Any) -> Any:

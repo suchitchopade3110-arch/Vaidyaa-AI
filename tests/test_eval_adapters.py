@@ -535,8 +535,8 @@ def test_score_result_reconciles_with_oracle_score_structurally():
 
 
 def test_registries_and_protocols(v0):
-    assert DEFAULT_ADAPTER == "pipeline_v0" and set(ADAPTERS) == {"pipeline_v0", "extracted_rows"}
-    assert DEFAULT_SCORER == "engine_floor_v0" and set(SCORERS) == {"engine_floor_v0", "confirmed_v1"}
+    assert DEFAULT_ADAPTER == "extracted_rows" and set(ADAPTERS) == {"pipeline_v0", "extracted_rows"}
+    assert DEFAULT_SCORER == "confirmed_v1" and set(SCORERS) == {"engine_floor_v0", "confirmed_v1"}
     assert isinstance(v0, base.ExtractionAdapter)
     assert (v0.name, v0.version) == ("pipeline_v0", "1")
     with pytest.raises(KeyError):

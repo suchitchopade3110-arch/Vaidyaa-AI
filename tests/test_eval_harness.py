@@ -570,7 +570,7 @@ def test_ha10_harness_config_error_maps_to_exit_2(monkeypatch, tmp_path, capsys)
     def boom(**_kw):
         raise HarnessConfigError("SECRET_KEY not set")
 
-    monkeypatch.setitem(registry.ADAPTERS, "pipeline_v0", boom)
+    monkeypatch.setitem(registry.ADAPTERS, registry.DEFAULT_ADAPTER, boom)
     code = run.main(["--splits", "test", "--sample-n", "1", "--renderings", "native", "--gate", "none", "--out",
                      str(tmp_path / "o"), "--corpus-dir", str(tmp_path / "c")])
     assert code == 2 and "SECRET_KEY" in capsys.readouterr().err
