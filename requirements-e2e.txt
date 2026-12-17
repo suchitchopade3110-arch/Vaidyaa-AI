@@ -1,1 +1,4 @@
-# Test-only dependencies for tests/e2e_ui (P2 AC-1.8). Placeholder: the playwright pin is added in P2 T19.
+# Test-only dependencies for tests/e2e_ui (P2 AC-1.8; plans/P2.md section 8.7). Not a runtime dependency.
+# Exact pin: the latest PyPI release when T19 was built. Do NOT run `playwright install`: the tests drive the
+# system Chrome (E2E_CHROME_PATH, else google-chrome on PATH).
+playwright==1.66.0

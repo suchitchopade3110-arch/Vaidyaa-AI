@@ -190,6 +190,21 @@ jobs:
       - name: Run E2E suite
         run: pytest tests/test_e2e.py -v --tb=short
 
+      - name: Install UI E2E dependencies
+        # Playwright drives the runner's preinstalled Google Chrome: no `playwright install`, no browser
+        # download. React, ReactDOM and Babel come from npm tarballs checked against the sha512 pinned in
+        # tests/e2e_ui/vendor.py (plans/P2.md 8.7).
+        run: |
+          pip install -r requirements-e2e.txt reportlab==4.5.0
+          google-chrome --version
+          python -m tests.e2e_ui.vendor
+
+      - name: Run UI E2E suite (AC-1.8)
+        env:
+          # Fail, never skip, when Chrome, Playwright or the stack is missing.
+          REQUIRE_E2E_UI: "1"
+        run: pytest tests/e2e_ui -v --tb=short
+
       - name: Dump logs on failure
         if: failure()
         run: docker compose logs
