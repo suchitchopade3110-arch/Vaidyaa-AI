@@ -746,9 +746,9 @@ def test_gender_and_age_are_optional_everywhere():
 
     sig = inspect.signature(pipeline.run_report_pipeline).parameters
     assert sig["gender"].default is None and sig["age"].default is None
+    # P2: sex and age travel in report_extractions (nullable), not as task arguments; the task takes ids only.
     task = pipeline_tasks.analyze_report_task
-    task_sig = inspect.signature(task.__wrapped__ if hasattr(task, "__wrapped__") else task.run).parameters
-    assert task_sig["gender"].default is None and task_sig["age"].default is None
+    assert list(inspect.signature(task.run).parameters) == ["job_id", "report_type"]
     source = Path(pipeline_tasks.__file__).parent.parent.joinpath("api/v1/routes/reports.py").read_text()
     assert "gender: Optional[str] = Form(None)" in source and "age: Optional[int] = Form(None)" in source
 

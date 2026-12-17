@@ -378,13 +378,13 @@ def test_sign_off_after_result_expiry_uses_stored_outcome(users, monkeypatch):
 
 
 def test_worker_records_pipeline_outcome_on_job_row(users):
-    from app.workers.pipeline_tasks import analyze_report_task
+    from app.workers.pipeline_tasks import analyze_image_task
 
     a, _ = users
-    ok, bad, crashed = _job(a), _job(a), _job(a)
-    analyze_report_task.on_success({"status": "completed"}, ok, (), {})
-    analyze_report_task.on_success({"status": "low_quality"}, bad, (), {})
-    analyze_report_task.on_failure(RuntimeError("boom"), crashed, (), {}, None)
+    ok, bad, crashed = _job(a, "image"), _job(a, "image"), _job(a, "image")   # report jobs: see WK-04
+    analyze_image_task.on_success({"status": "completed"}, ok, (), {})
+    analyze_image_task.on_success({"status": "low_quality"}, bad, (), {})
+    analyze_image_task.on_failure(RuntimeError("boom"), crashed, (), {}, None)
     with Session(_engine) as s:
         rows = dict(s.execute(text("SELECT id, status FROM async_jobs WHERE id IN (:a,:b,:c)"),
                               {"a": ok, "b": bad, "c": crashed}).all())
