@@ -3,6 +3,7 @@ VaidyaAI — Report Analysis Route
 POST /analyze/report/{report_type}
 """
 
+import logging
 import uuid
 from typing import Optional
 from pathlib import Path
@@ -13,16 +14,18 @@ from celery.result import AsyncResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
-from app.core.ownership import record_job_ownership, require_job_owner
+from app.core.ownership import require_job_owner
 from app.db.session import get_db
 from app.models.async_job import AsyncJobRecord
 from app.schemas.report import ReportAsyncResponse, ReportTypeEnum
 from app.schemas.job import JobStatus
 from app.services.review import states as review_states
 from app.services.review.gate import REPORT_PIPELINE, GateRefusal, require_confirmed_result
-from app.workers.pipeline_tasks import analyze_report_task
+from app.services.review import store
+from app.workers import dispatch
 from app.workers.celery_app import celery_app
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 VALID_REPORT_TYPES = {t.value for t in ReportTypeEnum}
@@ -95,23 +98,33 @@ async def submit_report_analysis(
         )
 
     job_id = str(uuid.uuid4())
-    file_path, _extension = await _save_report_upload(file, job_id)
+    file_path, file_kind = await _save_report_upload(file, job_id)
 
     # TODO(DPD-01): call require_valid_consent(db, patient_id, purpose=...)
     # before dispatch and reject if it 403s. See app/core/consent.py.
-    # ── Dispatch Celery task ───────────────────────────────────────────────
-    task = analyze_report_task.apply_async(
-        args=[file_path, patient_id, report_type, gender, age, explanation_mode],
-        task_id=job_id,
-        queue="reports",
+    # P2 section 2.2: insert the job and its extraction row, COMMIT, and only then dispatch. The worker reads the
+    # committed row; dispatching first races the transaction (a task that starts before the commit finds nothing).
+    await store.create_report_job(
+        db, job_id=job_id, user=user, file_path=file_path, file_kind=file_kind, patient_id=patient_id,
+        sex=gender, age=age, explanation_mode=explanation_mode,
     )
-    await record_job_ownership(db, task.id, user, "report")
+    await db.commit()
+    try:
+        dispatch.dispatch_extraction(job_id, report_type)
+    except Exception:
+        logger.error("[%s] could not enqueue the extraction task", job_id)
+        await store.mark_dispatch_failed(db, job_id)
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "DISPATCH_FAILED", "message": "The analysis service is busy. Please try again."},
+        )
 
     return {
-        "job_id": task.id,
-        "task_id": task.id,
+        "job_id": job_id,
+        "task_id": job_id,
         "status": "queued",
-        "poll_url": f"/api/v1/jobs/{task.id}",
+        "poll_url": f"/api/v1/jobs/{job_id}",
         "estimated_seconds": 15,
     }
 

@@ -319,8 +319,6 @@ def test_wk08_the_seam_sends_ids_to_the_reports_queue(monkeypatch):
     assert not dispatch.is_inline()
 
 
-@pytest.mark.xfail(strict=True, reason="the upload route (plans/P2.md section 4.8) is owned by T13; it must create "
-                   "the job through store.create_report_job, commit, and only then call dispatch_extraction")
 def test_wk08_upload_commits_the_job_row_before_it_dispatches(flow, monkeypatch):
     a = flow.user()
     seen = []
@@ -351,3 +349,18 @@ def test_report_tasks_are_registered_and_routed_to_the_reports_queue():
 
 def test_scoring_task_id_is_unique_per_confirmation():
     assert dispatch.scoring_task_id("J", 1) != dispatch.scoring_task_id("J", 2)
+
+
+def test_wk08_a_dispatch_failure_marks_the_job_failed_and_answers_503(flow, monkeypatch):
+    a = flow.user()
+
+    def broker_down(job_id, report_type="lab"):
+        raise ConnectionError("broker unreachable: redis://secret-host")
+
+    monkeypatch.setattr(dispatch, "dispatch_extraction", broker_down)
+    r = flow.api.post("/api/v1/analyze/report/lab", headers=flow.h(a),
+                      files={"file": ("r.csv", b"Test,Result,Unit,Reference\nHaemoglobin,14.2,g/dL,13.0-17.0\n",
+                                      "text/csv")})
+    assert r.status_code == 503 and "secret-host" not in r.text and "redis" not in r.text
+    jobs = flow.sql("SELECT status FROM async_jobs WHERE user_id = :u", u=a)
+    assert [j["status"] for j in jobs] == ["failed"]                    # queued -> failed, never left queued
