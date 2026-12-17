@@ -279,37 +279,107 @@ function BiasAuditDashboard() {
   );
 }
 
-function LabTable({ rows, anomalyMap = {} }) {
+// Where a confirmed value came from (FR-7.2): the same wording as the PDF's Source column (pdf_report.py).
+function sourceLabel(row) {
+  if (row.reviewStatus === 'added' || row.origin === 'manual') return 'Added by clinician';
+  if (row.sourcePage != null) return `p. ${row.sourcePage}`;
+  if (row.origin === 'csv') return Number.isInteger(row.rowIndex) ? `CSV row ${row.rowIndex + 1}` : 'CSV';
+  return '';
+}
+
+// Engine flags as words with an arrow, so a flag is never told by colour alone.
+function flagText(flag) {
+  const f = String(flag || '').toUpperCase();
+  const arrow = f.includes('HIGH') ? (f.includes('CRITICAL') ? '▲▲ ' : '▲ ') : f.includes('LOW') ? (f.includes('CRITICAL') ? '▼▼ ' : '▼ ') : '';
+  return `${arrow}${f.replace(/_/g, ' ') || 'NORMAL'}`;
+}
+
+function SourceCell({ row }) {
+  const label = sourceLabel(row);
+  const tipId = `src-tip-${row.rowId || row.rowIndex || row.test}`;
+  if (!label && row.confidence == null) return <span style={{ color: 'var(--text-muted)' }}>—</span>;
   return (
-    <div style={{ overflowX: 'auto' }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-        <thead>
-          <tr style={{ borderBottom: '1px solid var(--border)' }}>
-            {['Test', 'Result', 'Reference', 'Flag'].map((header) => (
-              <th key={header} style={{ padding: '9px 12px', textAlign: 'left', fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{header}</th>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'inherit' }}>
+      {row.sourceText ? (
+        <span className="src-tip" tabIndex={0} aria-describedby={tipId} data-testid="lab-source">
+          {label || 'Source'}
+          <span role="tooltip" id={tipId} className="src-tip-text">Read from: “{row.sourceText}”</span>
+        </span>
+      ) : (
+        <span data-testid="lab-source">{label}</span>
+      )}
+      {row.origin !== 'manual' && row.confidence != null && <ConfidenceDot value={row.confidence} />}
+      {row.reviewStatus === 'edited' && (
+        <span data-testid="lab-edited" title="Changed by a clinician during review" style={{ fontSize: '11px', fontWeight: 700, color: TONE.info, whiteSpace: 'nowrap' }}>✎ edited</span>
+      )}
+    </span>
+  );
+}
+
+function LabTable({ rows, anomalyMap = {} }) {
+  const headers = ['Test', 'Result', 'Reference', 'Flag', 'Source'];
+  return (
+    <div className="lab-table-wrap">
+      <table className="lab-table" role="table">
+        <thead role="rowgroup">
+          <tr role="row" style={{ borderBottom: '1px solid var(--border)' }}>
+            {headers.map((header) => (
+              <th key={header} role="columnheader" scope="col" style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{header}</th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {rows?.map((row, index) => {
             const testKey = (row.test || row.name || '').toLowerCase().replace(/_/g, ' ').trim();
             const anomaly = anomalyMap[testKey];
             const reference = anomaly?.reference || row.reference || row.ref || '--';
-            const flag = anomaly?.severity || anomaly?.flag || row.flag || 'NORMAL';
-            const isAbnormal = anomaly?.status === 'ABNORMAL' || /HIGH|LOW|CRITICAL|ABNORMAL/i.test(flag);
+            // The row's own engine flag first: an anomaly's severity word must never hide a CRITICAL flag.
+            const flag = row.flag || anomaly?.severity || anomaly?.flag || 'NORMAL';
+            const isAbnormal = anomaly?.status === 'ABNORMAL' || /HIGH|LOW|CRITICAL|ABNORMAL|POSITIVE/i.test(flag);
+            const value = row.result ?? row.value ?? '--';
             return (
-              <tr key={index} style={{ borderBottom: index < rows.length - 1 ? '1px solid var(--border)' : 'none' }}>
-                <td style={{ padding: '9px 12px', fontWeight: 700, color: 'var(--text-primary)' }}>{row.test || row.name}</td>
-                <td style={{ padding: '9px 12px', fontFamily: 'var(--font-mono)', color: isAbnormal ? getFlagColor(flag) : 'var(--text-primary)', fontWeight: isAbnormal ? 800 : 600 }}>{row.result ?? row.value ?? '--'}</td>
-                <td style={{ padding: '9px 12px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: '12px' }}>{reference}</td>
-                <td style={{ padding: '9px 12px' }}>
-                  <span style={{ fontSize: '10px', fontWeight: 800, fontFamily: 'var(--font-mono)', color: getFlagColor(flag), background: `${getFlagColor(flag)}18`, padding: '2px 7px', borderRadius: '3px', border: `1px solid ${getFlagColor(flag)}40` }}>{flag}</span>
+              <tr key={row.rowId || index} role="row" data-testid={`lab-row-${index}`} style={{ borderBottom: index < rows.length - 1 ? '1px solid var(--border)' : 'none' }}>
+                <td role="cell" style={{ fontWeight: 700, color: 'var(--text-primary)' }}><span className="lab-cell-label">Test</span><span>{row.test || row.name}</span></td>
+                <td role="cell" style={{ fontFamily: 'var(--font-mono)', color: isAbnormal ? getFlagColor(flag) : 'var(--text-primary)', fontWeight: isAbnormal ? 800 : 600 }}>
+                  <span className="lab-cell-label">Result</span>
+                  <span>{value}{row.unit ? <span style={{ fontWeight: 500, color: 'var(--text-secondary)' }}> {row.unit}</span> : null}</span>
                 </td>
+                <td role="cell" style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: '12px' }}><span className="lab-cell-label">Reference</span><span>{reference}</span></td>
+                <td role="cell">
+                  <span className="lab-cell-label">Flag</span>
+                  <span style={{ fontSize: '10px', fontWeight: 800, fontFamily: 'var(--font-mono)', color: getFlagColor(flag), background: `${getFlagColor(flag)}18`, padding: '2px 7px', borderRadius: '3px', border: `1px solid ${getFlagColor(flag)}40`, whiteSpace: 'nowrap' }}>{flagText(flag)}</span>
+                </td>
+                <td role="cell" style={{ fontSize: '12px', color: 'var(--text-secondary)' }}><span className="lab-cell-label">Source</span><SourceCell row={row} /></td>
               </tr>
             );
           })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+// Critical values first, in words and with an icon (never colour alone).
+function CriticalBanner({ alerts = [], rows = [] }) {
+  const items = alerts.length
+    ? alerts.map((a) => ({ test: a.test || a.analyte, value: a.value, unit: a.unit, direction: a.direction, message: a.message }))
+    : rows.filter((r) => /CRITICAL/i.test(r.flag || '')).map((r) => ({ test: r.test, value: r.result, unit: r.unit, direction: r.flag }));
+  if (!items.length) return null;
+  // engine alerts say "above"/"below" (the critical limit); row flags say CRITICAL_HIGH/CRITICAL_LOW
+  const dir = (d) => (/high|above/i.test(d || '') ? 'critically high' : /low|below/i.test(d || '') ? 'critically low' : 'critical');
+  return (
+    <div role="alert" data-testid="critical-banner" style={{ padding: '14px 16px', borderRadius: '10px', border: '2px solid oklch(0.60 0.20 25)', background: 'oklch(0.65 0.20 25 / 0.08)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 800, color: TONE.danger }}>
+        <span aria-hidden="true">‼</span> Critical result{items.length === 1 ? '' : 's'}: verify and act per your critical-value policy
+      </div>
+      <ul style={{ margin: '8px 0 0', paddingLeft: '22px', fontSize: '13px', color: 'var(--text-primary)', lineHeight: 1.6 }}>
+        {items.map((item, i) => (
+          <li key={i}>
+            <strong>{item.test}</strong> {item.value != null ? `${item.value}${item.unit ? ` ${item.unit}` : ''}` : ''} — {dir(item.direction)}
+            {item.message ? <span style={{ color: 'var(--text-secondary)' }}> ({item.message})</span> : null}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -349,9 +419,18 @@ function processPayload(payload, reportType) {
         test: item.test || item.field || item.name,
         value: item.result ?? item.value ?? '--',
         result: item.result ?? item.value ?? '--',
+        unit: item.unit || '',
         ref: item.reference,
         reference: item.reference,
         flag: item.flag || 'NORMAL',
+        // provenance of the confirmed row (FR-7.2; scoring.py carries it into lab_values)
+        rowId: item.row_id || null,
+        rowIndex: item.row_index,
+        reviewStatus: item.review_status || '',
+        origin: item.origin || '',
+        sourcePage: item.source_page ?? null,
+        sourceText: item.source_text || '',
+        confidence: item.confidence ?? null,
       }))
     : Object.entries(rawLabValues || {}).map(([key, value]) => ({
         name: key,
@@ -370,6 +449,7 @@ function processPayload(payload, reportType) {
     conditions: entities.conditions || [],
     medications: entities.medications || [],
     labValues: labRows,
+    criticalAlerts: Array.isArray(payload.critical_alerts) ? payload.critical_alerts : [],
     anomalies: payload.anomalies || [],
     shap: normalizeShap(payload),
     citations: (payload.sources || payload.source_citations || []).map((item) => ({
@@ -639,6 +719,7 @@ function ReportAnalyzer() {
 
       {phase === 'done' && result && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <CriticalBanner alerts={result.criticalAlerts} rows={result.labValues} />
           <div style={{ display: 'flex', gap: '16px', alignItems: 'stretch', flexWrap: 'wrap' }}>
             <Card style={{ flex: 1, minWidth: '300px' }}>
               <ResultHeader status={result.status} jobId={serverJobId ? String(serverJobId).slice(0, 8) : ''} elapsed={elapsed} />
