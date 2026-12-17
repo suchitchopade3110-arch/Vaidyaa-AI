@@ -4,8 +4,9 @@ Two flavours over the same tables:
 - **sync** (psycopg2; the Celery worker): ``begin_extraction``, ``persist_extraction``, ``fail_extraction``,
   ``load_scoring_input``, ``complete_scoring``, ``fail_scoring`` and the confirmed-only ``history_reader``;
 - **async** (SQLAlchemy ``AsyncSession``; the routes): ``create_report_job``, ``mark_dispatch_failed``,
-  ``lock_job``, ``load_extraction``, ``load_rows``, ``confirm_extraction``, ``revert_confirmation``,
-  ``reopen_extraction``, plus the pure ``extraction_counts`` / ``review_state``.
+  ``lock_job``, ``load_extraction``, ``load_rows``, ``load_edits``, ``edit_row``, ``add_manual_row``,
+  ``confirm_extraction``, ``revert_confirmation``, ``reopen_extraction``, plus the pure ``extraction_counts`` /
+  ``review_state``.
 
 Rules every function keeps:
 - each state change is a compare-and-set on ``async_jobs.status`` taken under ``SELECT ... FOR UPDATE`` of the
@@ -33,7 +34,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterator, Optional, Sequence
 
 from fastapi import HTTPException
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -43,7 +44,21 @@ from app.models.extraction import EXTRACTOR_VERSION, ExtractedRowRecord, Extract
 from app.models.report import Report
 from app.services.review import states
 from app.services.review.gate import REPORT_COMPLETED, REPORT_PIPELINE, REPORT_SUPERSEDED, is_signed_off
-from app.services.review.rows import CONFIRMABLE_STATUSES, SCORED_STATUSES, RowData, acceptance_errors
+from app.services.review.rows import (
+    CONFIRMABLE_STATUSES,
+    SCORED_STATUSES,
+    STATUS_REQUESTS,
+    UNSET,
+    RowData,
+    RowInputError,
+    acceptance_errors,
+    apply_row_edit,
+    build_manual_row,
+    deserialize_parsed,
+    next_status,
+    parse_value_input,
+    serialize_parsed,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -73,16 +88,25 @@ MESSAGES = {
     "ALREADY_SIGNED_OFF": "This report has been signed off and can no longer be changed.",
     "REOPEN_NOT_ALLOWED": "This report cannot be reopened in its current state.",
     "INVALID_TRANSITION": "This report changed state while you were working on it. Reload it and try again.",
+    "ROW_NOT_FOUND": "Row not found.",
+    "ROW_VERSION_CONFLICT": "This row changed since you loaded it. Reload it and check it again.",
+    "ROW_DELETED": "This row is deleted. Restore it before editing it.",
+    "ROW_INVALID": "This change cannot be saved.",
+    "SCORING_UNAVAILABLE": "The scoring service is busy. Your review is kept; confirm again in a moment.",
 }
 
 
 class ReviewError(HTTPException):
-    """A refused review-flow write. An HTTPException, so routes may let it propagate with the API error shape."""
+    """A refused review-flow write. An HTTPException, so routes may let it propagate with the API error shape.
 
-    def __init__(self, code: str, status_code: int = 409, **extra: Any):
+    ``message`` overrides the fixed text for codes whose text comes from ``rows.RowInputError`` (also fixed
+    strings; never exception text or client input)."""
+
+    def __init__(self, code: str, status_code: int = 409, message: Optional[str] = None, **extra: Any):
         self.code = code
         self.extra = extra
-        super().__init__(status_code=status_code, detail={"code": code, "message": MESSAGES[code], **extra})
+        text = message or MESSAGES.get(code) or MESSAGES["ROW_INVALID"]
+        super().__init__(status_code=status_code, detail={"code": code, "message": text, **extra})
 
 
 def encode_edit_value(value: Any) -> Optional[str]:
@@ -539,6 +563,285 @@ def require_editable(status: Optional[str]) -> None:
         raise ReviewError("EXTRACTION_NOT_READY")
     if s != states.AWAITING_REVIEW:
         raise ReviewError("EXTRACTION_LOCKED")
+
+
+# ── row edits (sections 4.4, 4.5, 7.2; S6, S9) ───────────────────────────────
+
+# The ``extracted_rows`` columns a clinician changes, in audit order (section 3.3; ``kind`` and ``status`` are
+# audited separately). ``value_num``, ``qualifier`` and ``text_value`` are derived from ``value_raw``.
+VALUE_FIELDS = ("name_raw", "value_raw", "unit_raw", "ref_low", "ref_high", "ref_text", "printed_flag", "specimen")
+_DERIVED_VALUE_COLUMNS = ("value_num", "qualifier", "text_value")
+_RANGE_FIELDS = ("ref_low", "ref_high", "ref_text")
+
+NAME_UNRECOGNISED = "Test name not recognised; it will be scored only against the range you enter."
+NON_BLOOD_SPECIMEN = ("Blood reference ranges and critical limits are not applied to a urine, CSF, fluid or other "
+                      "specimen; this result is compared with its printed range only.")
+
+# Acceptance refusals (S6/S5/S2) at the API; also used when a field edit would leave a row unacceptable.
+ACCEPTANCE_MESSAGES = {
+    "VALUE_REQUIRED": "Enter a result before this row can be used.",
+    "UNIT_REQUIRED": "Enter the unit first: this result cannot be read safely without one.",
+    "SPECIMEN_REQUIRED": "Choose the specimen first (blood, urine, CSF, fluid or other).",
+}
+
+
+@dataclass
+class RowWrite:
+    """The outcome of a row write: the row as stored, the extraction revision, and plain-English warnings."""
+
+    row: ExtractedRowRecord
+    revision: int
+    warnings: list[str]
+    changed: bool
+
+
+def analyte_key_for(p: Any) -> Optional[str]:
+    """Server-side identity of an edited row: ``match_analyte``, then the S5 floor for its specimen (section
+    4.4). Never client-settable."""
+    from app.services.lab_engine.analytes import match_analyte
+    from app.services.lab_engine.evaluate import apply_specimen_floor
+
+    analyte, _note = apply_specimen_floor(p, match_analyte(p.name))
+    return analyte.key if analyte is not None else None
+
+
+def _blood_analyte_on_other_specimen(p: Any) -> bool:
+    from app.services.lab_engine.analytes import match_analyte
+    from app.services.lab_engine.evaluate import NON_BLOOD_SPECIMENS, is_blood_analyte_key
+
+    hit = match_analyte(p.name)
+    return p.specimen in NON_BLOOD_SPECIMENS and hit is not None and is_blood_analyte_key(hit.key)
+
+
+def _range_inputs(fields: dict[str, Any]) -> dict[str, Any]:
+    """API rule for range fields: a ``null`` bound sent next to a non-empty ``ref_text`` means "read the bounds from
+    the text" (a form posts all three), never "score this row without a numeric range while showing one"."""
+    out = dict(fields)
+    if str(out.get("ref_text") or "").strip():
+        for k in ("ref_low", "ref_high"):
+            if k in out and out[k] is None:
+                del out[k]
+    return out
+
+
+def _new_row_range(fields: dict[str, Any]) -> dict[str, Any]:
+    """Range kwargs for ``build_manual_row``: absent (or null) fields are ``UNSET`` so ``apply_row_edit`` reads
+    bounds from a text-only range and formats the text from bounds-only input (rows.py merge policy, 7.2)."""
+    f = _range_inputs(fields)
+    return {k: (UNSET if f.get(k) is None else f[k]) for k in _RANGE_FIELDS}
+
+
+def _input_error(exc: RowInputError) -> ReviewError:
+    return ReviewError(exc.code, status_code=422, message=ACCEPTANCE_MESSAGES.get(exc.code, exc.message))
+
+
+async def _load_row(db: AsyncSession, job_id: str, row_id: Any) -> ExtractedRowRecord:
+    """A row of THIS job; anything else (another job's row, a malformed id) is 404 (section 4.1)."""
+    try:
+        rid = uuid.UUID(str(row_id))
+    except (ValueError, TypeError, AttributeError):
+        raise ReviewError("ROW_NOT_FOUND", status_code=404) from None
+    row = (await db.execute(
+        select(ExtractedRowRecord)
+        .where(ExtractedRowRecord.id == rid, ExtractedRowRecord.job_id == str(job_id))
+        .execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if row is None:
+        raise ReviewError("ROW_NOT_FOUND", status_code=404)
+    return row
+
+
+async def load_edits(db: AsyncSession, job_id: str) -> list[tuple[ExtractionEdit, Optional[str]]]:
+    """The job's audit trail with each editor's username, oldest first (S9; AC-1.5)."""
+    from app.models.user import User
+
+    res = await db.execute(
+        select(ExtractionEdit, User.username)
+        .outerjoin(User, User.id == ExtractionEdit.user_id)
+        .where(ExtractionEdit.job_id == str(job_id))
+        .order_by(ExtractionEdit.at, ExtractionEdit.field, ExtractionEdit.id)
+    )
+    return [(edit, username) for edit, username in res.all()]
+
+
+async def _has_field_edits(db: AsyncSession, row_id: Any) -> bool:
+    return (await db.execute(
+        select(ExtractionEdit.id).where(ExtractionEdit.row_id == row_id, ExtractionEdit.field != "status").limit(1)
+    )).first() is not None
+
+
+def _columns(row: Any) -> dict[str, Any]:
+    return {c: getattr(row, c) for c in (*VALUE_FIELDS, *_DERIVED_VALUE_COLUMNS, "kind", "status")}
+
+
+def _edited_columns(row: ExtractedRowRecord, fields: dict[str, Any]) -> tuple[dict[str, Any], Any]:
+    """(new column values, new ParsedRow) for ``fields`` applied to ``row`` through the merge policy (7.2).
+
+    An unread line becomes a row built by ``build_manual_row`` from the edited fields: it must then have a name,
+    a value and a specimen (T07 decision); its provenance is kept."""
+    if row.kind == "unread_line":
+        p = build_manual_row(
+            name_raw=fields.get("name_raw", row.name_raw), value_raw=fields.get("value_raw", UNSET),
+            unit_raw=fields.get("unit_raw"), printed_flag=fields.get("printed_flag"),
+            specimen=fields.get("specimen", row.specimen), **_new_row_range(fields),
+        )
+        value = parse_value_input(fields["value_raw"])
+        new = {"kind": "row", "name_raw": p.name, "value_raw": value.value_raw, "value_num": value.value_num,
+               "qualifier": value.qualifier, "text_value": value.text_value, "unit_raw": p.unit,
+               "ref_low": p.ref_low, "ref_high": p.ref_high, "ref_text": p.ref_text,
+               "printed_flag": p.printed_flag, "specimen": p.specimen}
+        return new, p
+
+    fields = _range_inputs(fields)
+    p = apply_row_edit(deserialize_parsed(row.parsed_payload or {"name": row.name_raw}), **fields)
+    new: dict[str, Any] = {}
+    if "name_raw" in fields:
+        new["name_raw"] = p.name
+    if "value_raw" in fields:
+        value = parse_value_input(fields["value_raw"])
+        new.update(value_raw=value.value_raw, value_num=value.value_num, qualifier=value.qualifier,
+                   text_value=value.text_value)
+    if "unit_raw" in fields:
+        new["unit_raw"] = p.unit
+    if any(f in fields for f in _RANGE_FIELDS):
+        new.update(ref_low=p.ref_low, ref_high=p.ref_high, ref_text=p.ref_text)
+    if "printed_flag" in fields:
+        new["printed_flag"] = p.printed_flag
+    if "specimen" in fields:
+        new["specimen"] = p.specimen
+    return new, p
+
+
+async def edit_row(db: AsyncSession, job_id: str, row_id: Any, user_id: Any, *, version: int,
+                   fields: dict[str, Any], status: Optional[str] = None) -> RowWrite:
+    """PATCH one row (section 4.4) under the job row lock, in the caller's transaction.
+
+    Refusals, in order: legacy job -> 409 NO_EXTRACTION; a row of another job -> 404 ROW_NOT_FOUND; job not in
+    ``awaiting_review`` -> 409 EXTRACTION_NOT_READY / EXTRACTION_LOCKED; stale ``version`` -> 409
+    ROW_VERSION_CONFLICT; invalid input, transition or an unacceptable result -> 422 with the rows.py code.
+
+    Field changes go through ``rows.apply_row_edit`` (the merge policy the eval also uses) and set the status to
+    ``edited`` (``added`` rows stay ``added``). A row a clinician edits is a row they vouch for, so it must pass
+    ``acceptance_errors`` exactly as an accept must (S6: a unit-less count is never scored on an assumed unit).
+    Each changed column -> one ``extraction_edits`` row (user, time, old -> new, JSON-encoded); an explicit status
+    request -> one ``status`` edit. The row ``version`` and the extraction ``revision`` move by one. A request
+    that changes nothing writes nothing."""
+    job = await _locked_report_job(db, job_id)
+    ext = await load_extraction(db, job_id)
+    row = await _load_row(db, job_id, row_id)
+    require_editable(job.status)
+    if int(version) != int(row.version):
+        raise ReviewError("ROW_VERSION_CONFLICT", version=int(row.version))
+    if set(fields) - set(VALUE_FIELDS):
+        raise ValueError("not a row field")
+    if status is not None and status not in STATUS_REQUESTS:
+        raise ReviewError("INVALID_TRANSITION", status_code=422,
+                          message="A row can only be accepted, deleted or restored.")
+
+    before = _columns(row)
+    warnings: list[str] = []
+    changed_fields: list[str] = []
+    try:
+        if fields:
+            if row.status == "deleted":
+                raise ReviewError("ROW_DELETED", status_code=422)
+            new, parsed = _edited_columns(row, fields)
+            changed_fields = [c for c, v in new.items() if v != before[c]]
+            if changed_fields:
+                converting = row.kind == "unread_line"
+                for c, v in new.items():
+                    setattr(row, c, v)
+                row.parsed_payload = serialize_parsed(parsed)
+                if converting or "name_raw" in fields or "specimen" in fields:
+                    row.analyte_key = analyte_key_for(parsed)
+                    if row.analyte_key is None and _blood_analyte_on_other_specimen(parsed):
+                        warnings.append(NON_BLOOD_SPECIMEN)
+                    elif row.analyte_key is None:
+                        warnings.append(NAME_UNRECOGNISED)
+                row.status = "added" if row.status == "added" else "edited"
+                errors = acceptance_errors(row_data(row))
+                if errors:
+                    raise RowInputError(errors[0], ACCEPTANCE_MESSAGES[errors[0]])
+        if status is not None:
+            has_edits = bool(changed_fields) or await _has_field_edits(db, row.id)
+            row.status = next_status(
+                kind=row.kind, current=row.status, requested=status,
+                errors=acceptance_errors(row_data(row)) if status == "accepted" else (),
+                has_field_edits=has_edits, manual=row.origin == "manual",
+            )
+    except RowInputError as exc:
+        raise _input_error(exc) from None
+
+    after = _columns(row)
+    audited = [c for c in (*VALUE_FIELDS, "kind") if after[c] != before[c]]
+    status_audited = status is not None and after["status"] != before["status"]
+    if not audited and not status_audited and after == before:
+        return RowWrite(row=row, revision=int(ext.revision), warnings=[], changed=False)
+
+    now = _now()
+    user_uuid = uuid.UUID(str(user_id))
+    for c in audited:
+        db.add(ExtractionEdit(row_id=row.id, job_id=str(job_id), user_id=user_uuid, field=c,
+                              old_value=encode_edit_value(before[c]), new_value=encode_edit_value(after[c]), at=now))
+    if status_audited:
+        db.add(ExtractionEdit(row_id=row.id, job_id=str(job_id), user_id=user_uuid, field="status",
+                              old_value=encode_edit_value(before["status"]),
+                              new_value=encode_edit_value(after["status"]), at=now))
+    row.version = int(row.version) + 1
+    ext.revision = int(ext.revision) + 1
+    await db.flush()
+    logger.info("[%s] row edited: %d field(s)%s", job_id, len(audited), ", status" if status_audited else "")
+    return RowWrite(row=row, revision=int(ext.revision), warnings=warnings, changed=True)
+
+
+async def add_manual_row(db: AsyncSession, job_id: str, user_id: Any, fields: dict[str, Any]) -> RowWrite:
+    """POST a clinician-added row (section 4.5) under the job row lock, in the caller's transaction.
+
+    The specimen is required (a urine value defaulted to serum could fire a serum critical, S5). The row is
+    ``kind=row, origin=manual, status=added, confidence=1.0, needs_review=false``, without provenance, appended at
+    ``max(row_index) + 1``. Audit: one edit per non-null field (old NULL) plus ``status: NULL -> added`` (3.3)."""
+    job = await _locked_report_job(db, job_id)
+    ext = await load_extraction(db, job_id)
+    require_editable(job.status)
+    try:
+        p = build_manual_row(
+            name_raw=fields.get("name_raw"), value_raw=fields.get("value_raw", UNSET),
+            unit_raw=fields.get("unit_raw"), specimen=fields.get("specimen"), **_new_row_range(fields),
+        )
+        value = parse_value_input(fields.get("value_raw"))
+    except RowInputError as exc:
+        raise _input_error(exc) from None
+
+    top = (await db.execute(
+        select(func.max(ExtractedRowRecord.row_index)).where(ExtractedRowRecord.job_id == str(job_id))
+    )).scalar()
+    row = ExtractedRowRecord(
+        id=uuid.uuid4(), job_id=str(job_id), row_index=(int(top) + 1 if top is not None else 0), kind="row",
+        name_raw=p.name, analyte_key=analyte_key_for(p), value_raw=value.value_raw, value_num=value.value_num,
+        qualifier=value.qualifier, text_value=value.text_value, unit_raw=p.unit, ref_low=p.ref_low,
+        ref_high=p.ref_high, ref_text=p.ref_text, printed_flag=None, specimen=p.specimen, confidence=1.0,
+        needs_review=False, review_reason=None, review_codes=[], prelim_flag=None, source_page=None,
+        source_bbox=None, source_text=None, origin="manual", status="added", parsed_payload=serialize_parsed(p),
+        version=1,
+    )
+    db.add(row)
+    await db.flush()
+    now = _now()
+    user_uuid = uuid.UUID(str(user_id))
+    for c in VALUE_FIELDS:
+        v = getattr(row, c)
+        if v is not None and v != "":
+            db.add(ExtractionEdit(row_id=row.id, job_id=str(job_id), user_id=user_uuid, field=c, old_value=None,
+                                  new_value=encode_edit_value(v), at=now))
+    db.add(ExtractionEdit(row_id=row.id, job_id=str(job_id), user_id=user_uuid, field="status", old_value=None,
+                          new_value=encode_edit_value("added"), at=now))
+    ext.revision = int(ext.revision) + 1
+    await db.flush()
+    warnings = []
+    if row.analyte_key is None:
+        warnings.append(NON_BLOOD_SPECIMEN if _blood_analyte_on_other_specimen(p) else NAME_UNRECOGNISED)
+    logger.info("[%s] manual row added", job_id)
+    return RowWrite(row=row, revision=int(ext.revision), warnings=warnings, changed=True)
 
 
 def _audit(db: AsyncSession, user_id: Any, action: str, job_id: str, details: dict) -> None:

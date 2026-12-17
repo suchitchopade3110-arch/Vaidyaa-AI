@@ -119,7 +119,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS", "DELETE"],
+    allow_methods=["GET", "POST", "PATCH", "OPTIONS", "DELETE"],   # PATCH: review row edits (P2 4.4)
     allow_headers=["Authorization", "Content-Type"],
 )
 

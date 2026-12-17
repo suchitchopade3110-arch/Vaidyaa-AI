@@ -29,10 +29,10 @@ from tests.test_extraction_review import (  # noqa: F401  (fixtures are resolved
     N1_CERTAIN,
     N1_VALUES,
     Flow,
-    _stand_in_edit,
     api,
     flow,
     offline,
+    patch_value,
     pg,
 )
 
@@ -128,7 +128,7 @@ def test_wk03_a_duplicate_extraction_never_overwrites_rows_a_clinician_may_have_
     a = flow.user()
     job = flow.new_job(a, N1_CERTAIN)
     _extract_inline(job)
-    edited_id = _stand_in_edit(flow, job, "Serum Potassium", "6.9", a)
+    edited_id = patch_value(flow, job, "Serum Potassium", "6.9", a)     # through the T13 PATCH route
     before = [(str(r["id"]), r["value_raw"], r["status"], r["version"]) for r in flow.rows(job)]
     assert ("6.9" in [b[1] for b in before]) and len(before) == 5
 

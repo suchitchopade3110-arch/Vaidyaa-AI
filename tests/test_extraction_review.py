@@ -3,8 +3,8 @@
 The provenance tests AC-1.6-* need no database: they compare what ``extract_report`` reports with the generator's
 ground-truth geometry, which is independent of product code. The database-backed tests (T11: AC-1.1, S1-3..S1-8,
 the S1 gate on every read path, the store's transitions, SR-08 and ownership/auth probes) need PostgreSQL through
-the ``pg`` fixture (skipped without it, failed when REQUIRE_DB_TESTS=1); the review API tests (AC-1.2..AC-1.7)
-arrive with T13.
+the ``pg`` fixture (skipped without it, failed when REQUIRE_DB_TESTS=1). The review API tests (T13: AC-1.2..AC-1.5,
+AC-1.7, S1-2, S9, ST-01..ST-05, PG-01..PG-03) drive the HTTP routes with the report tasks run inline.
 """
 
 from __future__ import annotations
@@ -168,8 +168,7 @@ def test_ac16_csv_rows_have_no_page_and_keep_the_file_line(tmp_path):
 # Real PostgreSQL migrated to head; the extraction and scoring halves run inline exactly as the T12 tasks will
 # (store.begin_extraction -> extract_report -> store.persist_extraction; store.load_scoring_input ->
 # score_confirmed_rows -> store.complete_scoring). Confirm and reopen are the store functions the T13 routes
-# wrap. Row edits through the API arrive with T13; until then S1-7 changes one value with `_stand_in_edit`,
-# which applies the product's own merge policy (rows.apply_row_edit) the way PATCH will.
+# wrap; S1-7 and S1-8 also drive the routes themselves (PATCH, confirm, reopen), and so do the T13 tests below.
 #
 # Clinical expectations (Table C zones, adult male 45): Hb 14.2 g/dL (13.0-17.0), Na 139 (135-145), K 4.2
 # (3.5-5.1), creatinine 0.9 mg/dL (0.7-1.3) and fasting glucose 92 mg/dL (70-100) are normal; K 6.9 mmol/L is
@@ -394,6 +393,67 @@ class Flow:
                      "VALUES (:id, :j, :u, 'legacy', now())", id=str(uuid.uuid4()), j=job_id, u=owner)
         return job_id, report_id
 
+    # ── the review API over HTTP (T13); report tasks run inline through the dispatch seam ──────────────────
+    @staticmethod
+    def pdf_bytes(lines) -> bytes:
+        import io
+
+        canvas = pytest.importorskip("reportlab.pdfgen.canvas")
+        buf = io.BytesIO()
+        c = canvas.Canvas(buf)
+        for i, line in enumerate(lines):
+            c.drawString(60, 780 - 16 * i, line)
+        c.save()
+        return buf.getvalue()
+
+    def upload(self, uid: str, lines=None, *, csv: str | None = None, filename: str | None = None,
+               content: bytes | None = None, sex="male", age=45, patient_id=None):
+        from app.workers import dispatch
+
+        if content is None:
+            content = csv.encode() if csv is not None else self.pdf_bytes(lines or N1)
+        filename = filename or ("r.csv" if csv is not None else "r.pdf")
+        data = {k: str(v) for k, v in (("gender", sex), ("age", age), ("patient_id", patient_id)) if v is not None}
+        with dispatch.inline():
+            return self.api.post("/api/v1/analyze/report/lab", headers=self.h(uid), data=data,
+                                 files={"file": (filename, content, "application/octet-stream")})
+
+    def uploaded(self, uid: str, lines=None, **kw) -> str:
+        r = self.upload(uid, lines, **kw)
+        assert r.status_code == 202, r.text
+        return r.json()["job_id"]
+
+    def extraction(self, job_id: str, uid: str) -> dict:
+        r = self.api.get(f"/api/v1/jobs/{job_id}/extraction", headers=self.h(uid))
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def row(self, job_id: str, uid: str, name_prefix: str) -> dict:
+        return next(r for r in self.extraction(job_id, uid)["rows"] if r["name_raw"].startswith(name_prefix))
+
+    def patch(self, job_id: str, row: dict, uid: str, **fields):
+        return self.api.patch(f"/api/v1/jobs/{job_id}/extraction/rows/{row['row_id']}",
+                              json={"version": row["version"], **fields}, headers=self.h(uid))
+
+    def add_row(self, job_id: str, uid: str, **fields):
+        return self.api.post(f"/api/v1/jobs/{job_id}/extraction/rows", json=fields, headers=self.h(uid))
+
+    def confirm_api(self, job_id: str, uid: str, revision: int | None = None):
+        from app.workers import dispatch
+
+        rev = self.extraction(job_id, uid)["revision"] if revision is None else revision
+        with dispatch.inline():
+            return self.api.post(f"/api/v1/jobs/{job_id}/extraction/confirm", json={"revision": rev},
+                                 headers=self.h(uid))
+
+    def reopen_api(self, job_id: str, uid: str):
+        return self.api.post(f"/api/v1/jobs/{job_id}/extraction/reopen", headers=self.h(uid))
+
+    def result(self, job_id: str, uid: str) -> dict:
+        r = self.api.get(f"/api/v1/analyze/report/report/result/{job_id}", headers=self.h(uid))
+        assert r.status_code == 200, r.text
+        return r.json()
+
 
 @pytest.fixture
 def flow(api, pg, tmp_path, offline):
@@ -426,22 +486,14 @@ def _code(response) -> str | None:
         return None
 
 
-def _stand_in_edit(flow: Flow, job_id: str, name_prefix: str, value_raw: str, uid: str) -> str:
-    """What PATCH value_raw (T13) does to one row: the product's merge policy, one audited edit, version and
-    revision +1. Stands in for the route until T13 lands."""
-    from app.services.review.rows import apply_row_edit, deserialize_parsed, serialize_parsed
-    from app.services.review.store import encode_edit_value
-
-    row = next(r for r in flow.rows(job_id) if r["name_raw"].startswith(name_prefix))
-    parsed = apply_row_edit(deserialize_parsed(row["parsed_payload"]), value_raw=value_raw)
-    flow.sql("UPDATE extracted_rows SET value_raw = :v, value_num = :n, parsed_payload = CAST(:p AS json), "
-             "status = 'edited', version = version + 1 WHERE id = :id",
-             v=value_raw, n=parsed.value, p=json.dumps(serialize_parsed(parsed)), id=str(row["id"]))
-    flow.sql("INSERT INTO extraction_edits (id, row_id, job_id, user_id, field, old_value, new_value, at) "
-             "VALUES (:id, :r, :j, :u, 'value_raw', :o, :n, now())", id=str(uuid.uuid4()), r=str(row["id"]),
-             j=job_id, u=uid, o=encode_edit_value(row["value_raw"]), n=encode_edit_value(value_raw))
-    flow.sql("UPDATE report_extractions SET revision = revision + 1 WHERE job_id = :j", j=job_id)
-    return str(row["id"])
+def patch_value(flow: Flow, job_id: str, name_prefix: str, value_raw: str, uid: str) -> str:
+    """PATCH ``value_raw`` of the row whose name starts with ``name_prefix`` through the review API; returns the
+    row id. (Replaces T11's ``_stand_in_edit``, which wrote the same merge, audit row and version/revision bump
+    directly in SQL until the route existed.)"""
+    row = flow.row(job_id, uid, name_prefix)
+    r = flow.patch(job_id, row, uid, value_raw=value_raw)
+    assert r.status_code == 200, r.text
+    return row["row_id"]
 
 
 def _gated_reads(flow: Flow, job_id: str, uid: str) -> dict:
@@ -649,9 +701,13 @@ def test_s1_4_legacy_completed_job_is_not_a_result_anywhere(flow):
     assert status["result_unavailable"]["code"] == "LEGACY_UNCONFIRMED"
     body = flow.api.get(f"/api/v1/analyze/report/status/{job}", headers=h).json()
     assert body["result_url"] is None and body["error"]
-    with pytest.raises(store.ReviewError) as exc:          # the review API answers NO_EXTRACTION (T13 route)
+    with pytest.raises(store.ReviewError) as exc:          # the store the review API wraps ...
         flow.run(lambda db: store.load_extraction(db, job))
     assert exc.value.code == "NO_EXTRACTION" and exc.value.status_code == 409
+    for name, call in _review_calls(flow, job, str(uuid.uuid4()), h).items():       # ... and every review route
+        r = call()
+        assert r.status_code == 409 and _code(r) == "NO_EXTRACTION", (name, r.status_code, r.text)
+        assert "6.9" not in _text(r) and "Hyperkal" not in _text(r), name
     assert flow.api.get(f"/patients/{patient}/history", headers=h).status_code == 404
     assert flow.api.get(f"/patients/{patient}/latest", headers=h).status_code == 404
     assert flow.api.get(f"/patients/{patient}/trend/Serum Potassium", headers=h).json()["points"] == []
@@ -700,8 +756,7 @@ def test_s1_6_certain_csv_waits_for_confirm_and_scores_nothing_before(flow):
 # ── S1-7 / S1-8: reopen ────────────────────────────────────────────────────────────────────────────────────
 
 def test_s1_7_reopen_before_sign_off_supersedes_the_result_and_reconfirm_replaces_it(flow):
-    from app.services.review import store
-
+    """Reopen, the K edit and both confirms go through the review API (T13); scoring runs inline."""
     a = flow.user()
     patient = str(uuid.uuid4())
     job = flow.completed(a, patient_id=patient)
@@ -710,8 +765,11 @@ def test_s1_7_reopen_before_sign_off_supersedes_the_result_and_reconfirm_replace
     assert flow.api.get(f"/api/v1/analyze/report/report/result/{job}", headers=h).status_code == 200
     assert flow.api.get(f"/patients/{patient}/latest", headers=h).status_code == 200
 
-    reopened = flow.reopen(job, a)
-    assert reopened["status"] == "awaiting_review" and flow.status(job) == "awaiting_review"
+    r = flow.reopen_api(job, a)
+    assert r.status_code == 200, r.text
+    reopened = _body(r)
+    assert reopened == {"job_id": job, "status": "awaiting_review", "revision": 1}       # T11: reopen bumps it
+    assert flow.status(job) == "awaiting_review"
     assert [r["status"] for r in flow.reports(job)] == ["SUPERSEDED"]
     assert flow.sql("SELECT confirmed_at FROM report_extractions WHERE job_id = :j", j=job)[0]["confirmed_at"] is None
     for name, r in _gated_reads(flow, job, a).items():
@@ -722,12 +780,14 @@ def test_s1_7_reopen_before_sign_off_supersedes_the_result_and_reconfirm_replace
                      "ORDER BY timestamp", j=job)
     assert [x["action"] for x in audit] == ["report.extraction.confirm", "report.extraction.reopen"]
 
-    k_row = _stand_in_edit(flow, job, "Serum Potassium", "6.9", a)       # the clinician fixes K: 4.2 -> 6.9
-    with pytest.raises(store.ReviewError) as stale:
-        flow.confirm(job, a, revision=reopened["revision"])           # what they saw before the edit
-    assert stale.value.code == "REVIEW_CHANGED"
-    flow.confirm(job, a)
-    result = flow.score(job)
+    k_row = patch_value(flow, job, "Serum Potassium", "6.9", a)          # the clinician fixes K: 4.2 -> 6.9
+    stale = flow.confirm_api(job, a, revision=reopened["revision"])    # what they saw before the edit
+    assert stale.status_code == 409 and _code(stale) == "REVIEW_CHANGED"
+    assert flow.status(job) == "awaiting_review"
+    r = flow.confirm_api(job, a)
+    assert r.status_code == 202 and _body(r)["status"] == "scoring", r.text
+    assert flow.status(job) == "completed"
+    result = flow.result(job, a)
     (after,) = flow.reports(job)
     assert after["id"] == before["id"] and after["status"] == "COMPLETED"          # replaced, not duplicated
     k = next(v for v in result["lab_values"] if v["test"] == "Serum Potassium")
@@ -744,10 +804,18 @@ def test_s1_8_reopen_after_sign_off_is_refused_and_changes_nothing(flow):
     a = flow.user()
     job = flow.completed(a)
     assert flow.sign(job, a).status_code == 201
+    revision, rows_before = flow.revision(job), flow.rows(job)
     with pytest.raises(store.ReviewError) as exc:
         flow.reopen(job, a)
     assert exc.value.code == "ALREADY_SIGNED_OFF" and exc.value.status_code == 409
+    r = flow.reopen_api(job, a)                                         # the HTTP half (T13)
+    assert r.status_code == 409 and _code(r) == "ALREADY_SIGNED_OFF", r.text
+    k = next(row for row in rows_before if row["name_raw"] == "Serum Potassium")
+    r = flow.patch(job, {"row_id": str(k["id"]), "version": k["version"]}, a, value_raw="6.9")
+    assert r.status_code == 409 and _code(r) == "EXTRACTION_LOCKED"   # a signed report is immutable
     assert flow.status(job) == "completed" and [r["status"] for r in flow.reports(job)] == ["COMPLETED"]
+    assert flow.revision(job) == revision and flow.rows(job) == rows_before
+    assert flow.sql("SELECT confirmed_at FROM report_extractions WHERE job_id = :j", j=job)[0]["confirmed_at"]
     assert flow.api.get(f"/api/v1/analyze/report/report/result/{job}", headers=flow.h(a)).status_code == 200
 
 
@@ -1176,6 +1244,788 @@ def test_store_async_cas_refuses_a_lost_race_and_a_forbidden_transition(flow):
     with pytest.raises(states.InvalidTransition):
         flow.run(forbidden)
     assert flow.status(job) == "queued"
+
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# T13: the review API over HTTP (plans/P2.md sections 4.2-4.8): AC-1.2..AC-1.5, AC-1.7, S1-2, S9, ST-*, PG-*.
+#
+# Uploads go through POST /api/v1/analyze/report/lab and the extraction and scoring tasks run inline through the
+# dispatch seam, so every step below is the product's own path. Clinical expectations (adult male 45) as above,
+# plus: TLC 7.2 x10^3/uL is inside 4.0-11.0 (normal); serum calcium 9.1 mg/dL is inside 8.5-10.5 (normal);
+# serum calcium 15.1 mg/dL is above every institutional calcium critical limit (typically 12-14 mg/dL).
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════
+
+EXTRACTION_KEYS = {"job_id", "status", "review_state", "revision", "file_kind", "page_count", "pages", "patient",
+                   "warnings", "notes", "counts", "unread_lines", "review_all", "rows", "confirmed_at",
+                   "confirmed_by"}
+ROW_KEYS = {"row_id", "row_index", "kind", "status", "version", "name_raw", "analyte_key", "analyte_display",
+            "value_raw", "value_num", "qualifier", "text_value", "unit_raw", "ref_low", "ref_high", "ref_text",
+            "printed_flag", "specimen", "confidence", "needs_review", "review_codes", "review_reason", "origin",
+            "source_page", "source_bbox", "source_text", "edits"}
+EDIT_KEYS = {"field", "old_value", "new_value", "at", "user_id", "username"}
+WRITE_KEYS = {"job_id", "row", "revision", "review_state", "counts", "warnings"}
+# Never in a pre-confirm response (S1-2): the engine's preliminary verdict and anything computed from it.
+PRE_CONFIRM_FORBIDDEN = {"prelim_flag", "flag", "risk_label", "risk_score", "anomalies", "critical_alerts",
+                         "explanation", "plain_language_summary", "shap_values", "result", "lab_values"}
+UNREAD_CALCIUM = "Serum Calcium 9,1 mg/dL 8.5 - 10.5"           # a decimal comma: the tokenizer cannot read it
+_VOLATILE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,}"
+                       r"|\d{4}-\d{2}-\d{2}[T ][0-9:.+Z-]+", re.I)
+
+
+@pytest.fixture
+def review(flow, monkeypatch, tmp_path):
+    """``flow`` with uploads and page renders kept in this test's tmp_path."""
+    import app.api.v1.routes.reports as reports_mod
+    from app.services.review import pages
+
+    monkeypatch.setattr(reports_mod, "UPLOAD_ROOT", tmp_path / "uploads")
+    monkeypatch.setattr(pages, "CACHE_ROOT", tmp_path / "pages")
+    return flow
+
+
+def _scrub(text: str) -> str:
+    """Drop ids, digests and timestamps: their digit runs are not results."""
+    return _VOLATILE.sub("", text)
+
+
+def _keys_everywhere(obj) -> set:
+    if isinstance(obj, dict):
+        return set(obj) | set().union(*(_keys_everywhere(v) for v in obj.values()))
+    if isinstance(obj, list):
+        return set().union(*(_keys_everywhere(v) for v in obj)) if obj else set()
+    return set()
+
+
+def _review_calls(flow: Flow, job_id: str, row_id: str, headers: dict) -> dict:
+    """Every new review endpoint, called with a body that would succeed for the owner of an awaiting job."""
+    from app.workers import dispatch
+
+    base = f"/api/v1/jobs/{job_id}"
+
+    def confirm():
+        with dispatch.inline():
+            return flow.api.post(f"{base}/extraction/confirm", json={"revision": 0}, headers=headers)
+
+    return {
+        "GET extraction": lambda: flow.api.get(f"{base}/extraction", headers=headers),
+        "GET page": lambda: flow.api.get(f"{base}/pages/1.png", headers=headers),
+        "PATCH row": lambda: flow.api.patch(f"{base}/extraction/rows/{row_id}",
+                                            json={"version": 1, "value_raw": "6.9"}, headers=headers),
+        "POST row": lambda: flow.api.post(f"{base}/extraction/rows", headers=headers,
+                                          json={"name_raw": "Serum Calcium", "value_raw": "15.1",
+                                                "unit_raw": "mg/dL", "specimen": "serum"}),
+        "confirm": confirm,
+        "reopen": lambda: flow.api.post(f"{base}/extraction/reopen", headers=headers),
+    }
+
+
+def _snapshot(flow: Flow, job_id: str) -> tuple:
+    rows = [(str(r["id"]), r["status"], r["version"], r["value_raw"]) for r in flow.rows(job_id)]
+    edits = flow.sql("SELECT count(*) AS n FROM extraction_edits WHERE job_id = :j", j=job_id)[0]["n"]
+    ext = flow.sql("SELECT revision, confirmed_at FROM report_extractions WHERE job_id = :j", j=job_id)[0]
+    return flow.status(job_id), rows, edits, ext["revision"], ext["confirmed_at"], len(flow.reports(job_id))
+
+
+def _n1_reviewed(flow: Flow, uid: str, *, k_value: str | None = None, patient_id: str | None = None) -> str:
+    """Upload N1, delete the platelet row (critical as read), give TLC its unit, optionally edit K, confirm."""
+    job = flow.uploaded(uid, N1, patient_id=patient_id)
+    assert flow.patch(job, flow.row(job, uid, "Platelet"), uid, status="deleted").status_code == 200
+    assert flow.patch(job, flow.row(job, uid, "Total Leucocyte"), uid, unit_raw="x10^3/uL").status_code == 200
+    if k_value is not None:
+        patch_value(flow, job, "Serum Potassium", k_value, uid)
+    r = flow.confirm_api(job, uid)
+    assert r.status_code == 202, r.text
+    assert flow.status(job) == "completed"
+    return job
+
+
+def _shared_texts(flow: Flow, job_id: str, uid: str) -> dict:
+    """Everything a result reaches after confirm: the result JSON, reports.parsed_data, the PDF text and the QR
+    preview JSON (after sign-off)."""
+    import fitz
+
+    result = flow.result(job_id, uid)
+    (rep,) = flow.sql("SELECT id, parsed_data, explanation FROM reports WHERE celery_task_id = :j", j=job_id)
+    pdf = flow.api.get(f"/api/v1/report/{job_id}/pdf", headers=flow.h(uid))
+    assert pdf.status_code == 200
+    with fitz.open(stream=pdf.content, filetype="pdf") as doc:
+        pdf_text = "\n".join(page.get_text() for page in doc)
+    assert flow.sign(job_id, uid).status_code == 201
+    preview = flow.api.get("/reports/preview", params={"token": flow.qr_token(str(rep["id"]))})
+    assert preview.status_code == 200, preview.text
+    return {"result": json.dumps(result), "explanation": str(result.get("explanation") or ""),
+            "summary": str(result.get("plain_language_summary") or ""),
+            "parsed_data": json.dumps(rep["parsed_data"]), "pdf": pdf_text, "qr_preview": json.dumps(preview.json())}
+
+
+# ── AC-1.2: confirm waits for every review row; S6 at accept ───────────────────────────────────────────────
+
+def test_ac12_confirm_is_refused_until_every_review_row_is_resolved_and_a_unitless_count_cannot_be_accepted(review):
+    f = review
+    a = f.user()
+    job = f.uploaded(a, N1)
+    ext = f.extraction(job, a)
+    assert (ext["status"], ext["review_state"], ext["file_kind"], ext["page_count"]) == (
+        "awaiting_review", "needs_review", "pdf", 1)
+    by = {r["name_raw"]: r for r in ext["rows"]}
+    assert {n for n, r in by.items() if r["needs_review"]} == {"Platelet Count", "Total Leucocyte Count"}
+    plt, tlc = by["Platelet Count"], by["Total Leucocyte Count"]
+    assert "NR-CRITICAL" in plt["review_codes"] and "NR-UNIT" in tlc["review_codes"]
+
+    # AC-1.2-a: both review rows pending
+    r = f.confirm_api(job, a)
+    assert r.status_code == 409 and _code(r) == "REVIEW_INCOMPLETE", r.text
+    assert r.json()["error"]["pending_review"] == 2
+    assert set(r.json()["error"]["row_ids"]) == {plt["row_id"], tlc["row_id"]}
+
+    # AC-1.2-b: one left
+    r = f.patch(job, plt, a, status="accepted")
+    assert r.status_code == 200 and r.json()["row"]["status"] == "accepted" and r.json()["counts"]["pending_review"] == 1
+    r = f.confirm_api(job, a)
+    assert r.status_code == 409 and r.json()["error"]["pending_review"] == 1
+    assert r.json()["error"]["row_ids"] == [tlc["row_id"]]
+
+    # AC-1.2-c (S6): 7.2 is normal in x10^3/uL and impossible in /uL, so it is never accepted on an assumed unit,
+    # neither by "accept" nor by re-typing the value without one.
+    r = f.patch(job, tlc, a, status="accepted")
+    assert r.status_code == 422 and _code(r) == "UNIT_REQUIRED", r.text
+    r = f.patch(job, tlc, a, value_raw="7.20")
+    assert r.status_code == 422 and _code(r) == "UNIT_REQUIRED", r.text
+    still = f.row(job, a, "Total Leucocyte")
+    assert (still["status"], still["version"], still["unit_raw"], still["edits"]) == ("pending", tlc["version"], None, [])
+
+    # AC-1.2-d: the unit makes it reviewable; confirm is accepted and the confirmed rows are scored
+    r = f.patch(job, tlc, a, unit_raw="x10^3/uL")
+    assert r.status_code == 200, r.text
+    body = _body(r)
+    assert set(body) == WRITE_KEYS and body["row"]["status"] == "edited" and body["row"]["unit_raw"] == "x10^3/uL"
+    assert body["review_state"] == "ready_to_confirm" and body["counts"]["pending_review"] == 0
+    r = f.confirm_api(job, a)
+    assert r.status_code == 202, r.text
+    assert _body(r) == {"job_id": job, "status": "scoring", "revision": body["revision"],
+                        "poll_url": f"/api/v1/jobs/{job}"}
+    assert f.status(job) == "completed"
+    flags = {v["test"]: v["flag"] for v in f.result(job, a)["lab_values"]}
+    assert flags["Total Leucocyte Count"] == "NORMAL"              # 7.2 x10^3/uL inside 4.0-11.0
+    assert flags["Platelet Count"] == "CRITICAL_LOW"               # accepted as read: 12 x10^3/uL is critical
+    assert f.extraction(job, a)["review_state"] == "confirmed"
+
+
+def test_ac12e_an_unread_line_blocks_confirm_until_it_is_dismissed(review):
+    from app.services.lab_engine.tokenizer import parse_report_text_traced
+
+    lines = N1_CERTAIN + [UNREAD_CALCIUM]
+    assert [u.text for u in parse_report_text_traced("\n".join(lines)).unread] == [UNREAD_CALCIUM]   # precondition
+    f = review
+    a = f.user()
+    job = f.uploaded(a, lines)
+    ext = f.extraction(job, a)
+    (line,) = [r for r in ext["rows"] if r["kind"] == "unread_line"]
+    assert ext["unread_lines"] == [line["row_id"]] and ext["counts"]["pending_review"] == 1
+    assert (line["review_codes"], line["source_text"], line["source_page"]) == (["NR-UNREAD"], UNREAD_CALCIUM, 1)
+    r = f.confirm_api(job, a)
+    assert r.status_code == 409 and _code(r) == "REVIEW_INCOMPLETE" and r.json()["error"]["row_ids"] == [line["row_id"]]
+    r = f.patch(job, line, a, status="accepted")                  # an unread line is converted or dismissed
+    assert r.status_code == 422 and _code(r) == "INVALID_TRANSITION"
+    r = f.patch(job, line, a, status="deleted")
+    assert r.status_code == 200 and r.json()["row"]["status"] == "deleted"
+    r = f.confirm_api(job, a)
+    assert r.status_code == 202, r.text
+    assert all("alcium" not in v["test"] for v in f.result(job, a)["lab_values"])
+
+
+def test_an_unread_line_converted_into_a_row_keeps_its_provenance_and_is_scored(review):
+    f = review
+    a = f.user()
+    job = f.uploaded(a, N1_CERTAIN + [UNREAD_CALCIUM])
+    line = next(r for r in f.extraction(job, a)["rows"] if r["kind"] == "unread_line")
+    r = f.patch(job, line, a, name_raw="Serum Calcium", specimen="serum")
+    assert r.status_code == 422 and _code(r) == "VALUE_REQUIRED"          # a converted line needs a value ...
+    r = f.patch(job, line, a, name_raw="Serum Calcium", value_raw="9.1", unit_raw="mg/dL")
+    assert r.status_code == 422 and _code(r) == "SPECIMEN_REQUIRED"       # ... and a specimen (S5)
+    r = f.patch(job, line, a, name_raw="Serum Calcium", value_raw="9.1", unit_raw="mg/dL", ref_text="8.5 - 10.5",
+                specimen="serum")
+    assert r.status_code == 200, r.text
+    row = r.json()["row"]
+    assert (row["kind"], row["status"], row["value_num"], row["ref_low"], row["ref_high"]) == (
+        "row", "edited", 9.1, 8.5, 10.5)
+    assert row["analyte_key"] is not None and r.json()["warnings"] == []
+    for k in ("source_page", "source_bbox", "source_text", "origin", "confidence", "review_codes"):
+        assert row[k] == line[k], k                                      # provenance kept (S9)
+    assert {e["field"] for e in row["edits"]} == {"kind", "name_raw", "value_raw", "unit_raw", "ref_low",
+                                                  "ref_high", "ref_text", "specimen"}
+    kind_edit = next(e for e in row["edits"] if e["field"] == "kind")
+    assert (kind_edit["old_value"], kind_edit["new_value"]) == ("unread_line", "row")
+    assert r.json()["review_state"] == "ready_to_confirm"
+    assert f.confirm_api(job, a).status_code == 202
+    ca = next(v for v in f.result(job, a)["lab_values"] if v["test"] == "Serum Calcium")
+    assert (ca["result"], ca["flag"], ca["review_status"], ca["row_id"]) == (9.1, "NORMAL", "edited", line["row_id"])
+    assert ca["source_text"] == UNREAD_CALCIUM and ca["source_page"] == 1
+
+
+# ── AC-1.3: an edit changes the result ─────────────────────────────────────────────────────────────────────
+
+def test_ac13a_control_potassium_as_read_is_normal_and_nothing_is_critical(review):
+    f = review
+    a = f.user()
+    result = f.result(_n1_reviewed(f, a), a)
+    k = next(v for v in result["lab_values"] if v["test"] == "Serum Potassium")
+    assert (k["result"], k["flag"], k["review_status"]) == (4.2, "NORMAL", "accepted")   # 4.2 in 3.5-5.1
+    assert result["critical_alerts"] == [] and str(result["risk_label"]).lower() != "critical"
+
+
+def test_ac13b_editing_potassium_to_a_critical_value_makes_the_result_critical(review):
+    f = review
+    a = f.user()
+    result = f.result(_n1_reviewed(f, a, k_value="6.9"), a)
+    k = next(v for v in result["lab_values"] if v["test"] == "Serum Potassium")
+    assert (k["result"], k["flag"], k["review_status"]) == (6.9, "CRITICAL_HIGH", "edited")   # above 6.0-6.5
+    assert any("otassium" in a_["test"] for a_ in result["critical_alerts"])
+    assert str(result["risk_label"]).lower() == "critical"
+    assert all(v["result"] != 4.2 for v in result["lab_values"] if "otassium" in v["test"])
+
+
+# ── AC-1.4: deleted rows reach nothing ─────────────────────────────────────────────────────────────────────
+
+def test_ac14ac_a_deleted_critical_row_is_absent_from_every_output_history_and_trend(review):
+    f = review
+    a = f.user()
+    patient = str(uuid.uuid4())
+    job = _n1_reviewed(f, a, patient_id=patient)
+    result = f.result(job, a)
+    assert not any("latelet" in v["test"] for v in result["lab_values"])
+    assert not any("latelet" in str(x) for x in result.get("anomalies") or [])
+    assert result["critical_alerts"] == [] and str(result["risk_label"]).lower() != "critical"   # only critical gone
+    for name, text in _shared_texts(f, job, a).items():
+        clean = _scrub(text)
+        assert "12000" not in clean and "12,000" not in clean, name
+        assert "latelet" not in clean, name
+    # AC-1.4-c
+    history = f.api.get(f"/patients/{patient}/history", headers=f.h(a)).json()["history"]
+    assert history and "latelet" not in json.dumps(history)
+    for name in ("Platelet Count", "platelets"):
+        assert f.api.get(f"/patients/{patient}/trend/{name}", headers=f.h(a)).json()["points"] == []
+
+
+def test_ac14b_a_manual_row_added_then_deleted_never_reaches_the_result(review):
+    f = review
+    a = f.user()
+    job = f.uploaded(a, N1_CERTAIN)
+    r = f.add_row(job, a, name_raw="Serum Calcium", value_raw="15.1", unit_raw="mg/dL", specimen="serum")
+    assert r.status_code == 201, r.text
+    body = _body(r)
+    added = body["row"]
+    assert set(body) == WRITE_KEYS and set(added) == ROW_KEYS and body["warnings"] == []
+    assert (added["kind"], added["origin"], added["status"], added["confidence"], added["needs_review"]) == (
+        "row", "manual", "added", 1.0, False)
+    assert added["source_page"] is None and added["source_bbox"] is None and added["source_text"] is None
+    assert added["row_index"] == 5 and added["analyte_key"] is not None
+    assert {(e["field"], e["old_value"], e["new_value"]) for e in added["edits"]} == {
+        ("name_raw", None, "Serum Calcium"), ("value_raw", None, "15.1"), ("unit_raw", None, "mg/dL"),
+        ("specimen", None, "serum"), ("status", None, "added")}
+    r = f.patch(job, added, a, status="deleted")
+    assert r.status_code == 200 and r.json()["row"]["status"] == "deleted"
+    assert f.confirm_api(job, a).status_code == 202
+    result = f.result(job, a)
+    seen = {v.get("row_id") for v in result["lab_values"]} | {m for v in result["lab_values"]
+                                                              for m in v.get("merged_row_ids") or []}
+    assert added["row_id"] not in seen and len(result["lab_values"]) == 5
+    assert str(result["risk_label"]).lower() != "critical" and result["critical_alerts"] == []
+    for name, text in _shared_texts(f, job, a).items():
+        assert "alcium" not in text and "15.1" not in _scrub(text), name
+
+
+def test_manual_rows_need_a_specimen_and_a_value_and_restore_to_added(review):
+    f = review
+    a = f.user()
+    job = f.uploaded(a, N1_CERTAIN)
+    revision = f.extraction(job, a)["revision"]
+    for fields, code in (({"name_raw": "Urine Sodium", "value_raw": "38", "unit_raw": "mmol/L"}, "SPECIMEN_REQUIRED"),
+                         ({"name_raw": "Serum Calcium", "value_raw": "9.1", "specimen": "unknown"}, "SPECIMEN_REQUIRED"),
+                         ({"name_raw": "Serum Calcium", "specimen": "serum"}, "VALUE_REQUIRED"),
+                         ({"value_raw": "9.1", "specimen": "serum"}, "NAME_REQUIRED"),
+                         ({"name_raw": "Serum Calcium", "value_raw": "9,1", "specimen": "serum"}, "INVALID_VALUE"),
+                         ({"name_raw": "Serum Calcium", "value_raw": "9.1", "specimen": "serum", "ref_low": 10.5,
+                           "ref_high": 8.5}, "INVALID_RANGE"),
+                         ({"name_raw": "Serum Calcium", "value_raw": "9.1", "specimen": "serum",
+                           "analyte_key": "calcium"}, "VALIDATION_ERROR")):
+        r = f.add_row(job, a, **fields)
+        assert r.status_code == 422 and _code(r) == code, (fields, r.text)
+    assert f.extraction(job, a)["revision"] == revision and len(f.rows(job)) == 5
+    r = f.add_row(job, a, name_raw="Xyloquant Index", value_raw="85", unit_raw="ug/dL", ref_text="60 - 120",
+                  specimen="serum")
+    assert r.status_code == 201 and r.json()["warnings"] == [
+        "Test name not recognised; it will be scored only against the range you enter."]
+    row = r.json()["row"]
+    assert (row["analyte_key"], row["ref_low"], row["ref_high"]) == (None, 60.0, 120.0)
+    deleted = f.patch(job, row, a, status="deleted").json()["row"]
+    restored = f.patch(job, deleted, a, status="pending")
+    assert restored.status_code == 200 and restored.json()["row"]["status"] == "added"
+
+
+def test_a_range_typed_as_text_is_scored_from_the_text_even_when_the_form_posts_null_bounds(review):
+    """A form posts ref_low/ref_high/ref_text together. "null bounds + a range text" must not leave a row that
+    shows "3.5 - 4.5" but is scored without a numeric range."""
+    f = review
+    a = f.user()
+    job = f.uploaded(a, N1_CERTAIN)
+    k = f.row(job, a, "Serum Potassium")
+    r = f.patch(job, k, a, ref_low=None, ref_high=None, ref_text="3.5 - 4.0")
+    assert r.status_code == 200, r.text
+    assert (r.json()["row"]["ref_low"], r.json()["row"]["ref_high"], r.json()["row"]["ref_text"]) == (
+        3.5, 4.0, "3.5 - 4.0")
+    r = f.add_row(job, a, name_raw="Serum Calcium", value_raw="11.2", unit_raw="mg/dL", ref_low=None,
+                  ref_high=None, ref_text="8.5 - 10.5", specimen="serum")
+    assert r.status_code == 201 and (r.json()["row"]["ref_low"], r.json()["row"]["ref_high"]) == (8.5, 10.5)
+    r = f.add_row(job, a, name_raw="Serum Magnesium", value_raw="2.0", unit_raw="mg/dL", ref_low=1.7, ref_high=2.2,
+                  specimen="serum")
+    assert r.status_code == 201 and r.json()["row"]["ref_text"]                # text formatted from the bounds
+    assert f.confirm_api(job, a).status_code == 202
+    flags = {v["test"]: v["flag"] for v in f.result(job, a)["lab_values"]}
+    assert flags["Serum Potassium"] == "HIGH"           # 4.2 above the edited 3.5-4.0, far from any critical limit
+    assert flags["Serum Calcium"] == "HIGH"             # 11.2 above 8.5-10.5, below every calcium critical limit
+    assert flags["Serum Magnesium"] == "NORMAL"         # 2.0 inside 1.7-2.2
+
+
+# ── AC-1.5 / S9: the audit trail ───────────────────────────────────────────────────────────────────────────
+
+def test_ac15a_a_value_edit_is_one_audit_row_with_user_and_time(review):
+    f = review
+    a = f.user()
+    job = f.uploaded(a, N1_CERTAIN)
+    k = f.row(job, a, "Serum Potassium")
+    revision = f.extraction(job, a)["revision"]
+    t = datetime.now(timezone.utc)
+    r = f.patch(job, k, a, value_raw="6.9")
+    assert r.status_code == 200, r.text
+    edits = f.sql("SELECT row_id, user_id, field, old_value, new_value, at FROM extraction_edits WHERE job_id = :j",
+                  j=job)
+    assert len(edits) == 1
+    (e,) = edits
+    assert (str(e["row_id"]), str(e["user_id"]), e["field"], e["old_value"], e["new_value"]) == (
+        k["row_id"], a, "value_raw", '"4.2"', '"6.9"')                  # JSON-encoded scalars (T11 decision)
+    assert t - timedelta(seconds=5) <= e["at"] <= t + timedelta(seconds=5)
+    shown = f.row(job, a, "Serum Potassium")
+    assert (shown["status"], shown["version"], shown["value_num"]) == ("edited", k["version"] + 1, 6.9)
+    (edit,) = shown["edits"]
+    assert set(edit) == EDIT_KEYS
+    assert (edit["field"], edit["old_value"], edit["new_value"], edit["user_id"], edit["username"]) == (
+        "value_raw", "4.2", "6.9", a, f"t11_{uuid.UUID(a).hex[:12]}")
+    assert f.extraction(job, a)["revision"] == revision + 1
+    again = f.patch(job, shown, a, value_raw="6.9")                     # no change: nothing written
+    assert again.status_code == 200 and again.json()["row"]["version"] == shown["version"]
+    assert f.extraction(job, a)["revision"] == revision + 1 and len(f.sql(
+        "SELECT id FROM extraction_edits WHERE job_id = :j", j=job)) == 1
+
+
+def test_ac15b_each_field_and_status_change_is_audited_and_confirm_audits_its_implicit_accepts(review):
+    f = review
+    a = f.user()
+    job = f.uploaded(a, N1_CERTAIN)
+    start = f.extraction(job, a)["revision"]
+
+    def edits_of(row_id):
+        return [(e["field"], e["old_value"], e["new_value"]) for e in f.sql(
+            "SELECT field, old_value, new_value FROM extraction_edits WHERE row_id = :r ORDER BY at, field",
+            r=row_id)]
+
+    glu = f.row(job, a, "Glucose")
+    r = f.patch(job, glu, a, name_raw="Fasting Glucose", unit_raw="mg/dl")              # two fields, one PATCH
+    assert r.status_code == 200 and r.json()["row"]["status"] == "edited"
+    assert edits_of(glu["row_id"]) == [("name_raw", '"Glucose Fasting"', '"Fasting Glucose"'),
+                                       ("unit_raw", '"mg/dL"', '"mg/dl"')]
+    hb = f.row(job, a, "Haemoglobin")
+    hb = f.patch(job, hb, a, status="accepted").json()["row"]
+    hb = f.patch(job, hb, a, status="pending").json()["row"]                            # undo an accept
+    assert hb["status"] == "pending"
+    assert edits_of(hb["row_id"]) == [("status", '"pending"', '"accepted"'), ("status", '"accepted"', '"pending"')]
+    na = f.row(job, a, "Serum Sodium")
+    na = f.patch(job, na, a, status="deleted").json()["row"]
+    na = f.patch(job, na, a, status="pending").json()["row"]                            # restore
+    assert na["status"] == "pending"
+    glu = f.row(job, a, "Fasting Glucose")
+    glu = f.patch(job, glu, a, status="deleted").json()["row"]
+    glu = f.patch(job, glu, a, status="pending").json()["row"]
+    assert glu["status"] == "edited"                                                    # it has field edits
+    r = f.patch(job, glu, a, status="accepted")                                         # edited -> accepted: no
+    assert r.status_code == 422 and _code(r) == "INVALID_TRANSITION"
+    r = f.patch(job, hb, a, status="pending")                                           # pending -> pending: no
+    assert r.status_code == 422 and _code(r) == "INVALID_TRANSITION"
+    r = f.patch(job, glu, a, status="maybe")
+    assert r.status_code == 422 and _code(r) == "INVALID_TRANSITION"
+    assert f.extraction(job, a)["revision"] == start + 7                                 # one per accepted write
+
+    before = {str(e["id"]) for e in f.sql("SELECT id FROM extraction_edits WHERE job_id = :j", j=job)}
+    assert f.confirm_api(job, a).status_code == 202
+    implicit = [e for e in f.sql("SELECT id, row_id, user_id, field, old_value, new_value FROM extraction_edits "
+                                 "WHERE job_id = :j", j=job) if str(e["id"]) not in before]
+    names = {str(r["id"]): r["name_raw"] for r in f.rows(job)}
+    assert {names[str(e["row_id"])] for e in implicit} == {"Haemoglobin", "Serum Sodium", "Serum Potassium",
+                                                           "Serum Creatinine"}            # the rows still pending
+    assert {(str(e["user_id"]), e["field"], e["old_value"], e["new_value"]) for e in implicit} == {
+        (a, "status", '"pending"', '"accepted"')}
+
+
+def test_ac15c_no_code_path_updates_or_deletes_an_audit_row():
+    pattern = re.compile(r"\bupdate\s*\(\s*ExtractionEdit\b|\bdelete\s*\(\s*ExtractionEdit\b"
+                         r"|\bupdate\s+extraction_edits\b|\bdelete\s+from\s+extraction_edits\b", re.I)
+    offenders = []
+    for path in (ROOT / "app").rglob("*.py"):
+        text = path.read_text()
+        if pattern.search(text):
+            offenders.append(str(path))
+        if ("ExtractionEdit" in text or "extraction_edits" in text) and re.search(r"\.delete\s*\(", text):
+            offenders.append(f"{path} (.delete)")
+    assert offenders == []
+    writers = {str(p.relative_to(ROOT)) for p in (ROOT / "app").rglob("*.py")
+               if re.search(r"(?<!class )\bExtractionEdit\(", p.read_text())}
+    assert writers == {"app/services/review/store.py"}                 # the scan sees the only writer
+
+
+# ── AC-1.7 / S11: ownership and auth on every new endpoint ─────────────────────────────────────────────────
+
+def test_ac17acd_other_users_admins_and_anonymous_callers_cannot_touch_a_review(review):
+    f = review
+    a, b = f.user(), f.user()
+    admin = f.user("admin")
+    awaiting = f.uploaded(a, N1_CERTAIN)
+    done = f.completed(a)
+    for job in (awaiting, done):
+        row_id = f.row(job, a, "Serum Potassium")["row_id"]
+        before = _snapshot(f, job)
+        for who, headers, expected in (("other user", f.h(b), 404), ("admin, not owner", f.h(admin, "admin"), 404),
+                                       ("anonymous", {}, 401)):
+            for name, call in _review_calls(f, job, row_id, headers).items():
+                r = call()
+                assert r.status_code == expected, (who, name, r.status_code, r.text)
+                assert "Serum" not in r.text and "4.2" not in _scrub(r.text), (who, name)
+                assert r.headers.get("cache-control") == "no-store", (who, name)
+        assert _snapshot(f, job) == before                                  # nothing changed
+    # The owner's identical calls do work (the probes above are not vacuous).
+    owner = _review_calls(f, awaiting, f.row(awaiting, a, "Serum Potassium")["row_id"], f.h(a))
+    assert owner["GET extraction"]().status_code == 200 and owner["GET page"]().status_code == 200
+    assert owner["PATCH row"]().status_code == 200 and owner["POST row"]().status_code == 201
+    assert _review_calls(f, done, "x", f.h(a))["reopen"]().status_code == 200
+
+
+def test_ac17b_a_row_of_another_job_is_404_even_on_the_callers_own_job(review):
+    f = review
+    a, b = f.user(), f.user()
+    theirs = f.uploaded(a, N1_CERTAIN)
+    mine = f.uploaded(b, N1_CERTAIN)
+    k = f.row(theirs, a, "Serum Potassium")
+    before = _snapshot(f, theirs)
+    for row_id in (k["row_id"], str(uuid.uuid4()), "not-a-row-id"):
+        r = f.api.patch(f"/api/v1/jobs/{mine}/extraction/rows/{row_id}", json={"version": 1, "value_raw": "6.9"},
+                        headers=f.h(b))
+        assert r.status_code == 404 and _code(r) == "ROW_NOT_FOUND", (row_id, r.text)
+    assert _snapshot(f, theirs) == before
+
+
+def test_ac17e_image_and_claim_jobs_are_404_on_the_review_endpoints(review):
+    f = review
+    a = f.user()
+    for pipeline_ in ("image", "claim"):
+        job = str(uuid.uuid4())
+        f.sql("INSERT INTO async_jobs (id, user_id, org_id, pipeline, status, created_at) "
+              "VALUES (:j, :u, :u, :p, 'completed', now())", j=job, u=a, p=pipeline_)
+        unknown = _review_calls(f, str(uuid.uuid4()), str(uuid.uuid4()), f.h(a))
+        for name, call in _review_calls(f, job, str(uuid.uuid4()), f.h(a)).items():
+            r, missing = call(), unknown[name]()
+            assert r.status_code == 404 == missing.status_code, (pipeline_, name, r.status_code, r.text)
+            # indistinguishable from a job that does not exist
+            assert r.json()["error"]["message"] == missing.json()["error"]["message"] == "Job not found", name
+
+
+# ── S1-2: nothing computed leaves before confirm ───────────────────────────────────────────────────────────
+
+def test_s1_2_review_responses_carry_only_allowlisted_keys_and_never_the_preliminary_flag(review):
+    f = review
+    a = f.user()
+    up = f.upload(a, N1)
+    assert up.status_code == 202
+    job = up.json()["job_id"]
+    prelim = {r["name_raw"]: r["prelim_flag"] for r in f.rows(job)}
+    assert prelim["Platelet Count"] == "CRITICAL_LOW"          # the database holds the engine's verdict (12 x10^3/uL)
+    plt = f.row(job, a, "Platelet")
+    responses = {"upload": up, "GET extraction": f.api.get(f"/api/v1/jobs/{job}/extraction", headers=f.h(a)),
+                 "PATCH": f.patch(job, plt, a, status="accepted"),
+                 "POST": f.add_row(job, a, name_raw="Serum Calcium", value_raw="9.1", unit_raw="mg/dL",
+                                   specimen="serum"),
+                 "confirm 409": f.confirm_api(job, a)}
+    assert responses["confirm 409"].status_code == 409
+    ext = _body(f.api.get(f"/api/v1/jobs/{job}/extraction", headers=f.h(a)))
+    assert set(ext) == EXTRACTION_KEYS
+    assert all(set(r) == ROW_KEYS for r in ext["rows"]) and len(ext["rows"]) == 8
+    assert all(set(e) == EDIT_KEYS for r in ext["rows"] for e in r["edits"]) and any(r["edits"] for r in ext["rows"])
+    assert set(_body(responses["PATCH"])) == WRITE_KEYS == set(_body(responses["POST"]))
+    for name, r in responses.items():
+        body = r.json()
+        assert not (_keys_everywhere(body) & PRE_CONFIRM_FORBIDDEN), (name, _keys_everywhere(body) & PRE_CONFIRM_FORBIDDEN)
+        assert "CRITICAL_" not in r.text and "prelim" not in r.text.lower(), name
+        if name != "upload":                                    # the review router never lets a cache keep it
+            assert r.headers.get("cache-control") == "no-store", name
+    reason = next(r for r in ext["rows"] if r["name_raw"] == "Platelet Count")["review_reason"]
+    assert "critical" in reason.lower()                       # FR-1.6: the review reason is the only signal
+
+
+# ── states, versions and revisions ─────────────────────────────────────────────────────────────────────────
+
+def test_st01_rows_are_writable_only_while_awaiting_review(review):
+    f = review
+    a = f.user()
+    queued = f.new_job(a, N1_CERTAIN)
+    r = f.add_row(queued, a, name_raw="Serum Calcium", value_raw="9.1", unit_raw="mg/dL", specimen="serum")
+    assert r.status_code == 409 and _code(r) == "EXTRACTION_NOT_READY"
+    job = f.new_job(a, N1_CERTAIN)
+    f.extract(job)
+    k = next(r for r in f.rows(job) if r["name_raw"] == "Serum Potassium")
+    k = {"row_id": str(k["id"]), "version": k["version"]}
+    f.confirm(job, a)                                               # scoring, not yet scored
+    for state in ("scoring", "completed"):
+        if state == "completed":
+            f.score(job)
+        assert f.status(job) == state
+        before = _snapshot(f, job)
+        r = f.patch(job, {**k, "version": 2}, a, value_raw="6.9")
+        assert r.status_code == 409 and _code(r) == "EXTRACTION_LOCKED", (state, r.text)
+        r = f.add_row(job, a, name_raw="Serum Calcium", value_raw="15.1", unit_raw="mg/dL", specimen="serum")
+        assert r.status_code == 409 and _code(r) == "EXTRACTION_LOCKED", state
+        r = f.confirm_api(job, a)
+        assert r.status_code == 409 and _code(r) == "JOB_NOT_AWAITING_REVIEW", state
+        assert _snapshot(f, job) == before
+
+
+def test_st02_a_stale_row_version_and_a_stale_revision_are_refused(review):
+    f = review
+    a = f.user()
+    job = f.uploaded(a, N1_CERTAIN)
+    k = f.row(job, a, "Serum Potassium")
+    seen = f.extraction(job, a)["revision"]
+    for key, value in (("analyte_key", "sodium"), ("prelim_flag", "NORMAL"), ("kind", "row"), ("needs_review", False),
+                       ("confidence", 1.0), ("origin", "manual")):                # server-side only (4.4)
+        r = f.patch(job, k, a, **{key: value})
+        assert r.status_code == 422 and _code(r) == "VALIDATION_ERROR", key
+    r = f.api.patch(f"/api/v1/jobs/{job}/extraction/rows/{k['row_id']}", json={"value_raw": "6.9"}, headers=f.h(a))
+    assert r.status_code == 422                                      # the row version is required
+    assert f.patch(job, k, a, value_raw="6.9").status_code == 200
+    r = f.patch(job, k, a, value_raw="5.0")                          # the version the client loaded is gone
+    assert r.status_code == 409 and _code(r) == "ROW_VERSION_CONFLICT" and r.json()["error"]["version"] == 2
+    assert f.row(job, a, "Serum Potassium")["value_raw"] == "6.9"
+    r = f.confirm_api(job, a, revision=seen)
+    assert r.status_code == 409 and _code(r) == "REVIEW_CHANGED" and f.status(job) == "awaiting_review"
+    assert f.confirm_api(job, a).status_code == 202
+
+
+def test_st03_a_failed_scoring_dispatch_undoes_the_confirmation_and_answers_503(review, monkeypatch):
+    from app.workers import dispatch
+
+    f = review
+    a = f.user()
+    job = f.uploaded(a, N1_CERTAIN)
+    seen = f.extraction(job, a)["revision"]
+    real = dispatch.dispatch_scoring
+
+    def broker_down(job_id, revision):
+        raise ConnectionError("broker unreachable: redis://secret-host:6379")
+
+    monkeypatch.setattr(dispatch, "dispatch_scoring", broker_down)
+    r = f.confirm_api(job, a, revision=seen)
+    assert r.status_code == 503 and _code(r) == "SCORING_UNAVAILABLE", r.text
+    assert "secret-host" not in r.text and "redis" not in r.text.lower()
+    assert f.status(job) == "awaiting_review"
+    ext = f.sql("SELECT confirmed_at, confirmed_by FROM report_extractions WHERE job_id = :j", j=job)[0]
+    assert ext["confirmed_at"] is None and ext["confirmed_by"] is None
+    monkeypatch.setattr(dispatch, "dispatch_scoring", real)
+    r = f.confirm_api(job, a, revision=seen)                         # the retry quotes the same revision
+    assert r.status_code == 202 and f.status(job) == "completed"
+
+
+def test_st04_extraction_and_scoring_failures_answer_only_generic_messages(review, monkeypatch, caplog):
+    import logging
+
+    from app.services.review import extract as extract_mod
+    from app.services.review import scoring as scoring_mod
+
+    f = review
+    a = f.user()
+    secret = "Serum Potassium 4.2 mmol/L at /srv/secret/MRN-ST04"
+
+    def explode(*args, **kwargs):
+        raise RuntimeError(secret)
+
+    caplog.set_level(logging.DEBUG)
+    with monkeypatch.context() as m:
+        m.setattr(extract_mod, "_extract", explode)
+        job = f.uploaded(a, N1)
+    assert f.status(job) == "failed"
+    status = f.api.get(f"/api/v1/jobs/{job}", headers=f.h(a))
+    ext = f.api.get(f"/api/v1/jobs/{job}/extraction", headers=f.h(a))
+    assert status.json()["error"] == GENERIC_FAILURE and ext.json()["status"] == "failed"
+    assert ext.json()["rows"] == [] and ext.json()["review_state"] == "not_ready"
+
+    done = f.uploaded(a, N1_CERTAIN)
+    with monkeypatch.context() as m:
+        m.setattr(scoring_mod, "score_confirmed_rows", explode)
+        assert f.confirm_api(done, a).status_code == 202
+    assert f.status(done) == "failed"
+    failed = f.api.get(f"/api/v1/jobs/{done}", headers=f.h(a))
+    assert failed.json()["error"] == GENERIC_FAILURE and failed.json()["result"] is None
+    for r in (status, ext, failed):
+        assert "secret" not in r.text and "Potassium" not in r.text and "MRN" not in r.text
+    # Lines written by product code (Celery's own eager tracer logs the exception it was handed; not P2 code).
+    logged = "\n".join(rec.getMessage() for rec in caplog.records if rec.name.startswith("app"))
+    assert "Extraction failed (RuntimeError)" in logged                 # the check sees the product's lines
+    assert "MRN-ST04" not in logged and "/srv/secret" not in logged and "4.2 mmol" not in logged
+    assert f.reopen_api(done, a).status_code == 200                     # rows kept; the review can go on
+
+
+# ── the upload route (section 4.8) ─────────────────────────────────────────────────────────────────────────
+
+def _png_bytes(size=(300, 200)) -> bytes:
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", size, "white").save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_st05_upload_content_must_match_the_extension(review):
+    f = review
+    a = f.user()
+    pdf = f.pdf_bytes(N1_CERTAIN)
+    for filename, content, status, code in (
+            ("r.pdf", _png_bytes(), 415, "FILE_CONTENT_MISMATCH"),          # ST-05: a PNG named .pdf
+            ("r.png", pdf, 415, "FILE_CONTENT_MISMATCH"),
+            ("r.jpg", _png_bytes(), 415, "FILE_CONTENT_MISMATCH"),
+            ("r.csv", b"Test,Result\x00\x01\x02\nK,4.2\n", 415, "FILE_CONTENT_MISMATCH"),
+            ("r.csv", "Test,Result\nH\xe9moglobine,14.2\n".encode("latin-1"), 415, "FILE_CONTENT_MISMATCH"),
+            ("r.txt", b"Serum Potassium 4.2 mmol/L", 415, "FILE_FORMAT_UNSUPPORTED"),
+            ("r.csv", b"", 400, "FILE_EMPTY")):
+        r = f.upload(a, content=content, filename=filename)
+        assert r.status_code == status and _code(r) == code, (filename, r.status_code, r.text)
+    assert f.sql("SELECT count(*) AS n FROM async_jobs WHERE user_id = :u", u=a)[0]["n"] == 0   # nothing created
+
+
+def test_upload_accepts_pdf_csv_and_images_commits_then_extracts_and_answers_ids_only(review):
+    f = review
+    a = f.user()
+    for filename, content, kind in (("r.pdf", f.pdf_bytes(N1_CERTAIN), "pdf"),
+                                    ("r.csv", CERTAIN_CSV.encode(), "csv"),
+                                    ("scan.PNG", _png_bytes((1200, 900)), "image"),
+                                    ("photo.jpeg", _jpeg_bytes(), "image"),
+                                    ("photo.jpg", _jpeg_bytes(), "image")):
+        r = f.upload(a, content=content, filename=filename, patient_id="MRN-UP-1")
+        assert r.status_code == 202, (filename, r.text)
+        body = _body(r)
+        job = body["job_id"]
+        assert body == {"job_id": job, "task_id": job, "id": job, "status": "queued", "report_type": "lab",
+                        "file_kind": kind, "poll_url": f"/api/v1/jobs/{job}",
+                        "review_url": f"/api/v1/jobs/{job}/extraction", "estimated_seconds": 15}
+        assert "MRN" not in r.text and filename not in r.text and "uploads" not in r.text
+        assert f.status(job) == "awaiting_review"
+        ext = f.extraction(job, a)
+        assert ext["file_kind"] == kind and ext["patient"] == {"sex": "male", "age": 45}
+        assert ext["page_count"] == (0 if kind == "csv" else 1)
+
+
+# ── the page image route (section 4.3) ─────────────────────────────────────────────────────────────────────
+
+def _jpeg_bytes(size=(300, 200), orientation: int | None = None, gps: bool = False) -> bytes:
+    import io
+
+    from PIL import ExifTags, Image
+
+    img = Image.new("RGB", size, "white")
+    img.paste((220, 0, 0), (0, 0, 40, 40))                         # a red block at the stored top-left
+    exif = Image.Exif()
+    if orientation:
+        exif[ExifTags.Base.Orientation] = orientation
+    if gps:
+        info = exif.get_ifd(ExifTags.IFD.GPSInfo)
+        info[ExifTags.GPS.GPSLatitudeRef] = "N"
+        info[ExifTags.GPS.GPSLatitude] = (12.0, 34.0, 56.0)
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", exif=exif, quality=95)
+    return buf.getvalue()
+
+
+def test_pg01_page_png_is_privately_cached_with_an_etag_and_answers_304(review):
+    import io
+
+    from PIL import Image
+
+    from app.services.review import pages
+
+    f = review
+    a = f.user()
+    job = f.uploaded(a, N1_CERTAIN)
+    page = f.extraction(job, a)["pages"][0]
+    assert page["unit"] == "pt" and page["n"] == 1
+    url = f"/api/v1/jobs/{job}/pages/1.png"
+    r = f.api.get(url, headers=f.h(a))
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    assert r.headers["cache-control"] == "private, max-age=3600" and r.headers["x-content-type-options"] == "nosniff"
+    etag = r.headers["etag"]
+    img = Image.open(io.BytesIO(r.content))
+    assert abs(img.width - page["width"] * 1.5) <= 1 and abs(img.height - page["height"] * 1.5) <= 1   # default
+    assert (pages.CACHE_ROOT / job / "p1@1.50.png").is_file()
+    again = f.api.get(url, headers={**f.h(a), "If-None-Match": etag})
+    assert again.status_code == 304 and again.content == b"" and again.headers["etag"] == etag
+    tags = {etag}
+    for asked, used in (("1", 1.0), ("10", 3.0), ("0.6", 0.5), ("1.2", 1.25), ("0.1", 0.5)):
+        r = f.api.get(url, params={"scale": asked}, headers=f.h(a))
+        img = Image.open(io.BytesIO(r.content))
+        assert abs(img.width - page["width"] * used) <= 1 and abs(img.height - page["height"] * used) <= 1, asked
+        tags.add(r.headers["etag"])
+    assert len(tags) == 5                                            # 1.5, 1.0, 3.0, 0.5, 1.25
+    r = f.api.get(url, params={"scale": "0.6"}, headers={**f.h(a), "If-None-Match": f'W/{etag}, "x"'})
+    assert r.status_code == 200                                      # another scale, another tag
+
+
+def test_pg02_missing_pages_csv_jobs_and_missing_sources_are_404(review):
+    import os
+
+    f = review
+    a = f.user()
+    job = f.uploaded(a, N1_CERTAIN)
+    for n in (0, 2):
+        r = f.api.get(f"/api/v1/jobs/{job}/pages/{n}.png", headers=f.h(a))
+        assert r.status_code == 404 and _code(r) == "PAGE_NOT_FOUND", n
+        assert r.headers["cache-control"] == "no-store"
+    assert f.api.get(f"/api/v1/jobs/{job}/pages/-1.png", headers=f.h(a)).status_code == 404
+    csv = f.uploaded(a, csv=CERTAIN_CSV)
+    r = f.api.get(f"/api/v1/jobs/{csv}/pages/1.png", headers=f.h(a))
+    assert r.status_code == 404 and _code(r) == "PAGE_NOT_FOUND"
+    path = f.sql("SELECT file_path FROM report_extractions WHERE job_id = :j", j=job)[0]["file_path"]
+    os.remove(path)
+    r = f.api.get(f"/api/v1/jobs/{job}/pages/1.png", headers=f.h(a))
+    assert r.status_code == 404 and _code(r) == "SOURCE_FILE_UNAVAILABLE" and path not in r.text
+
+
+def test_pg03_jpeg_pages_are_transposed_and_carry_no_exif_or_gps(review):
+    import io
+
+    from PIL import Image
+
+    f = review
+    a = f.user()
+    raw = _jpeg_bytes((300, 200), orientation=6, gps=True)
+    assert Image.open(io.BytesIO(raw)).getexif().get_ifd(0x8825)            # precondition: GPS is in the upload
+    job = f.uploaded(a, content=raw, filename="photo.jpg")
+    ext = f.extraction(job, a)
+    assert ext["pages"][0]["width"] == 200 and ext["pages"][0]["height"] == 300   # OCR saw the transposed image
+    r = f.api.get(f"/api/v1/jobs/{job}/pages/1.png", headers=f.h(a))
+    assert r.status_code == 200
+    png = Image.open(io.BytesIO(r.content))
+    assert png.size == (200, 300)                                    # orientation 6 applied; scale 1.0 for images
+    assert "exif" not in png.info and len(png.getexif()) == 0
+    assert b"eXIf" not in r.content and b"Exif" not in r.content and b"GPS" not in r.content
+    rgb = png.convert("RGB")
+    red, white = rgb.getpixel((200 - 10, 10)), rgb.getpixel((10, 10))  # rotated 90 deg clockwise for display
+    assert red[0] > 180 and red[1] < 80 and white[1] > 200, (red, white)
 
 
 # ── the state machine itself (no database) ─────────────────────────────────────────────────────────────────
