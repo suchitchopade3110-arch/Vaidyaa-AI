@@ -31,12 +31,53 @@ router = APIRouter()
 VALID_REPORT_TYPES = {t.value for t in ReportTypeEnum}
 # .txt used to be accepted here but rejected by the pipeline's validator,
 # so every .txt upload became a "successful" job with status=failed.
-REPORT_EXTENSIONS = {".pdf", ".csv"}
+# extension -> report_extractions.file_kind (plans/P2.md section 4.8; images arrive with P2, P1 section 14 item 5)
+REPORT_EXTENSIONS = {".pdf": "pdf", ".csv": "csv", ".png": "image", ".jpg": "image", ".jpeg": "image"}
 REPORT_MAX_BYTES = {
     ".pdf": 20 * 1024 * 1024,
     ".csv": 10 * 1024 * 1024,
+    ".png": 10 * 1024 * 1024,
+    ".jpg": 10 * 1024 * 1024,
+    ".jpeg": 10 * 1024 * 1024,
+}
+# What the content must sniff as (python-magic, as app/core/file_validator.py does).
+REPORT_MIMES = {
+    ".pdf": {"application/pdf"},
+    ".csv": {"text/plain", "text/csv", "application/csv"},
+    ".png": {"image/png"},
+    ".jpg": {"image/jpeg"},
+    ".jpeg": {"image/jpeg"},
 }
 UPLOAD_ROOT = Path("uploads").resolve()
+
+
+def _content_matches(ext: str, content: bytes) -> bool:
+    """True when the bytes are what the extension claims (section 4.8): the sniffed MIME type, plus a PDF header,
+    a decodable image, or UTF-8 text without NUL bytes for CSV. Never trusts the client's Content-Type."""
+    import magic
+
+    if magic.from_buffer(content[:4096], mime=True) not in REPORT_MIMES[ext]:
+        return False
+    if ext == ".pdf":
+        return content.startswith(b"%PDF-")
+    if ext == ".csv":
+        if b"\x00" in content:
+            return False
+        try:
+            content.decode("utf-8")
+        except UnicodeDecodeError:
+            return False
+        return True
+    import io
+
+    from PIL import Image
+
+    try:
+        with Image.open(io.BytesIO(content)) as img:
+            img.verify()
+    except Exception:
+        return False
+    return True
 
 
 async def _save_report_upload(file: UploadFile, job_id: str) -> tuple[str, str]:
@@ -60,19 +101,30 @@ async def _save_report_upload(file: UploadFile, job_id: str) -> tuple[str, str]:
                 "message": f"File exceeds {max_bytes // 1024 // 1024}MB limit",
             },
         )
+    if not content:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "FILE_EMPTY", "message": "The file is empty."},
+        )
+    if not _content_matches(ext, content):
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail={"code": "FILE_CONTENT_MISMATCH",
+                    "message": f"The file content is not a valid {ext.lstrip('.').upper()} file."},
+        )
 
     save_dir = UPLOAD_ROOT / "reports"
     save_dir.mkdir(parents=True, exist_ok=True)
     save_path = save_dir / f"{job_id}{ext}"
     async with aiofiles.open(save_path, "wb") as handle:
         await handle.write(content)
-    return str(save_path), ext.lstrip(".")
+    return str(save_path), REPORT_EXTENSIONS[ext]
 
 
 @router.post("/{report_type}", status_code=202)
 async def submit_report_analysis(
     report_type: str,
-    file: UploadFile = File(..., description="Lab report / clinical note: PDF or CSV"),
+    file: UploadFile = File(..., description="Lab report: PDF, CSV or a photo/scan (PNG, JPG)"),
     patient_id: str = Form(None),
     gender: Optional[str] = Form(None),
     age: Optional[int] = Form(None),
@@ -81,15 +133,15 @@ async def submit_report_analysis(
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Submit lab report / clinical note for analysis.
-    
-    Supported report types: lab | clinical | discharge
-    Supported formats: .pdf, .csv
-    
-    Pipeline (async):
-    OCR → ClinicalBERT NER → XGBoost → SHAP → Anomaly Detection → LLM Explain
-    
-    Returns immediately. Poll /api/v1/analyze/report/status/{task_id} for result (~10–20s).
+    Submit a report for extraction and review (plans/P2.md sections 2.2, 4.8).
+
+    Supported report types: lab | clinical | discharge (all go through review).
+    Supported files: .pdf (20 MB), .csv, .png, .jpg, .jpeg (10 MB); the content must match the extension (415
+    FILE_CONTENT_MISMATCH otherwise).
+
+    The job and its extraction row are committed before the extraction task is dispatched. The job then moves
+    queued -> extracting -> awaiting_review; nothing is scored until a clinician confirms the extracted rows.
+    Poll ``poll_url`` (or the WebSocket) for the status, then open ``review_url``.
     """
     if report_type not in VALID_REPORT_TYPES:
         raise HTTPException(
@@ -120,11 +172,16 @@ async def submit_report_analysis(
             detail={"code": "DISPATCH_FAILED", "message": "The analysis service is busy. Please try again."},
         )
 
+    # Ids and links only: no file name, path or value (S10); `id`/`task_id` stay for existing clients.
     return {
         "job_id": job_id,
         "task_id": job_id,
-        "status": "queued",
+        "id": job_id,
+        "status": review_states.QUEUED,
+        "report_type": report_type,
+        "file_kind": file_kind,
         "poll_url": f"/api/v1/jobs/{job_id}",
+        "review_url": f"/api/v1/jobs/{job_id}/extraction",
         "estimated_seconds": 15,
     }
 
