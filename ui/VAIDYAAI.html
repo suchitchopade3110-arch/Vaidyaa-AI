@@ -158,6 +158,10 @@
       display: inline; text-align: left; font-size: 10px; font-weight: 700; color: var(--text-muted);
       text-transform: uppercase; letter-spacing: 0.06em; flex-shrink: 0;
     }
+    /* the source tooltip spans its card instead of hanging off the short "p. N" label */
+    .lab-table td { position: relative; }
+    .lab-table .src-tip { position: static; }
+    .lab-table .src-tip-text { left: 8px; right: 8px; width: auto; max-width: none; }
   }
 </style>
 

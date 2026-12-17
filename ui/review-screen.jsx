@@ -329,6 +329,13 @@ function parseBound(text) {
   return { ok: true, value: Number(t) };
 }
 
+// Focus a form field and centre it: at phone width the sticky Confirm bar would otherwise cover it.
+function focusField(el) {
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  el.scrollIntoView({ block: 'center' });
+}
+
 function RowEditor({ mode, row, uid, initialErrors, formError, busy, patient, onSave, onCancel }) {
   const [values, setValues] = useState(() => initialValues(mode, row));
   const [errors, setErrors] = useState(initialErrors || {});
@@ -343,7 +350,7 @@ function RowEditor({ mode, row, uid, initialErrors, formError, busy, patient, on
   useEffect(() => {
     const first = Object.keys(initialErrors || {})[0];
     const target = (first && refs[first]) || (needsAll ? refs.name_raw : refs.value_raw);
-    if (target && target.current) target.current.focus();
+    if (target) focusField(target.current);
   }, [initialErrors]);
 
   const set = (k) => (e) => {
@@ -367,7 +374,7 @@ function RowEditor({ mode, row, uid, initialErrors, formError, busy, patient, on
     if (Object.keys(errs).length) {
       setErrors(errs);
       const first = ['name_raw', 'value_raw', 'unit_raw', 'ref', 'specimen'].find(k => errs[k]);
-      if (first && refs[first].current) refs[first].current.focus();
+      if (first) focusField(refs[first].current);
       return;
     }
 
@@ -397,7 +404,7 @@ function RowEditor({ mode, row, uid, initialErrors, formError, busy, patient, on
     if (result && result.fieldErrors) {
       setErrors(result.fieldErrors);
       const first = Object.keys(result.fieldErrors)[0];
-      if (first && refs[first] && refs[first].current) refs[first].current.focus();
+      if (first && refs[first]) focusField(refs[first].current);
     }
   };
 
