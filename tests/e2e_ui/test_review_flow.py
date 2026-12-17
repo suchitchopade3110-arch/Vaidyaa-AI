@@ -98,10 +98,6 @@ def tab_to_first_row(page):
     pytest.fail("Tab never reached the list of extracted results")
 
 
-def active_testid(page):
-    return page.evaluate("() => document.activeElement && document.activeElement.getAttribute('data-testid')")
-
-
 def assert_focus_in_form(page) -> None:
     assert page.evaluate("() => !!(document.activeElement && document.activeElement.closest('form'))"), \
         "the edit form did not take keyboard focus"
