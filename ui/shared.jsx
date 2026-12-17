@@ -6,42 +6,111 @@
 const { useState, useEffect, useRef } = React;
 
 // ─── Tokens ──────────────────────────────────────────────────────────────────
+// Text-safe tones (WCAG AA on white and on their own 12 % tint). The lighter amber/red used elsewhere stay for
+// borders and icons; text that carries meaning uses these.
+const TONE = {
+  ok:      'oklch(0.46 0.19 145)',
+  warn:    'oklch(0.50 0.12 60)',
+  warnBorder: 'oklch(0.75 0.14 60)',
+  danger:  'oklch(0.50 0.20 25)',
+  info:    'oklch(0.48 0.15 255)',
+  muted:   'oklch(0.50 0.01 260)',
+};
+
+// `pulse`: an in-progress state (animated dot). `icon`: a glyph shown instead of the dot, so the state is never
+// told by colour alone.
 const STATUS_META = {
   pending:    { label: 'Pending',    color: 'oklch(0.55 0.01 260)', bg: 'oklch(0.55 0.01 260 / 0.12)' },
-  processing: { label: 'Processing', color: 'oklch(0.46 0.19 145)', bg: 'oklch(0.46 0.19 145 / 0.10)' },
+  processing: { label: 'Processing', color: 'oklch(0.46 0.19 145)', bg: 'oklch(0.46 0.19 145 / 0.10)', pulse: true },
+  extracting: { label: 'Reading',    color: 'oklch(0.46 0.19 145)', bg: 'oklch(0.46 0.19 145 / 0.10)', pulse: true },
+  awaiting_review: { label: 'Needs review', color: TONE.warn, bg: 'oklch(0.75 0.14 60 / 0.16)', icon: '◬' },
+  scoring:    { label: 'Scoring',    color: 'oklch(0.46 0.19 145)', bg: 'oklch(0.46 0.19 145 / 0.10)', pulse: true },
   verified:   { label: 'Verified',   color: 'oklch(0.46 0.19 145)', bg: 'oklch(0.46 0.18 145 / 0.1)' },
   refuted:    { label: 'Refuted',    color: 'oklch(0.65 0.20 25)',  bg: 'oklch(0.65 0.20 25  / 0.12)' },
   uncertain:  { label: 'Uncertain',  color: 'oklch(0.75 0.14 60)',  bg: 'oklch(0.75 0.14 60  / 0.12)' },
   failed:     { label: 'Failed',     color: 'oklch(0.60 0.18 25)',  bg: 'oklch(0.60 0.18 25  / 0.12)' },
+  low_quality: { label: 'Low quality', color: 'oklch(0.60 0.18 25)', bg: 'oklch(0.60 0.18 25  / 0.12)' },
   success:    { label: 'Success',    color: 'oklch(0.46 0.19 145)', bg: 'oklch(0.46 0.18 145 / 0.1)' },
   completed:  { label: 'Completed',  color: 'oklch(0.46 0.19 145)', bg: 'oklch(0.46 0.18 145 / 0.1)' },
 };
 
-// Maps backend/Celery job states (SUCCESS, complete, FAILURE, ...) onto STATUS_META keys.
-function normalizeJobStatus(raw, fallback = 'completed') {
+// Maps backend/Celery job states (SUCCESS, complete, FAILURE, the P2 report states ...) onto STATUS_META keys.
+// An empty or unknown status is `fallback`, which is 'pending' unless the caller passes something else: an
+// unknown state is never shown as Completed (plans/P2.md F12). Pass 'completed' only where the job is known to
+// have finished.
+function normalizeJobStatus(raw, fallback = 'pending') {
   const s = String(raw || '').toLowerCase();
   if (!s) return fallback;
   if (['success', 'complete', 'completed', 'done', 'finished'].includes(s)) return 'completed';
   if (['failure', 'failed', 'error', 'revoked'].includes(s)) return 'failed';
   if (['pending', 'queued', 'received'].includes(s)) return 'pending';
   if (['processing', 'progress', 'started', 'running', 'retry'].includes(s)) return 'processing';
+  if (['extracting', 'awaiting_review', 'scoring', 'low_quality'].includes(s)) return s;
   return STATUS_META[s] ? s : fallback;
 }
 
 // Final status of a finished job's RESULT. Celery reports SUCCESS whenever
 // the task returned, but pipelines return their own failures as results
 // (status "failed" / "low_quality"), so the inner status wins when it says
-// the analysis did not complete.
+// the analysis did not complete. Callers hold a finished result, so a result
+// with no status at all reads as completed; an unknown one does not.
 function resolveResultStatus(result, jobStatus) {
   const inner = String((result && result.status) || '').toLowerCase();
   if (['failed', 'failure', 'error', 'low_quality'].includes(inner)) return 'failed';
-  return normalizeJobStatus(jobStatus || inner);
+  const s = jobStatus || inner;
+  return s ? normalizeJobStatus(s) : 'completed';
+}
+
+// ─── useMediaQuery ───────────────────────────────────────────────────────────
+function useMediaQuery(query) {
+  const get = () => {
+    try { return window.matchMedia(query).matches; } catch (e) { return false; }
+  };
+  const [matches, setMatches] = useState(get);
+  useEffect(() => {
+    let mql;
+    try { mql = window.matchMedia(query); } catch (e) { return undefined; }
+    const onChange = () => setMatches(mql.matches);
+    onChange();
+    if (mql.addEventListener) mql.addEventListener('change', onChange);
+    else mql.addListener(onChange);
+    return () => {
+      if (mql.removeEventListener) mql.removeEventListener('change', onChange);
+      else mql.removeListener(onChange);
+    };
+  }, [query]);
+  return matches;
+}
+
+// ─── ConfidenceDot ───────────────────────────────────────────────────────────
+// Reading confidence (0-1) as a dot WITH its percentage, so the value is never told by colour alone (FR-7.2).
+function confidenceTone(value) {
+  if (value == null || Number.isNaN(Number(value))) return TONE.muted;
+  const v = Number(value);
+  if (v >= 0.95) return TONE.ok;
+  if (v >= 0.8) return TONE.warn;
+  return TONE.danger;
+}
+
+function ConfidenceDot({ value, style = {} }) {
+  if (value == null || Number.isNaN(Number(value))) {
+    return <span style={{ fontSize: '12px', color: 'var(--text-muted)', ...style }}>—</span>;
+  }
+  const pct = Math.round(Number(value) * 100);
+  const color = confidenceTone(value);
+  return (
+    <span aria-label={`Reading confidence ${pct} %`} title={`Reading confidence ${pct} %`}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontFamily: 'var(--font-mono)', color, fontWeight: 600, whiteSpace: 'nowrap', ...style }}>
+      <span aria-hidden="true" style={{ width: '8px', height: '8px', borderRadius: '50%', background: color, display: 'inline-block', flexShrink: 0 }} />
+      <span aria-hidden="true">{pct} %</span>
+    </span>
+  );
 }
 
 // ─── StatusBadge ─────────────────────────────────────────────────────────────
 function StatusBadge({ status, size = 'sm' }) {
   const meta = STATUS_META[status] || STATUS_META.pending;
-  const isProcessing = status === 'processing';
+  const isProcessing = !!meta.pulse;
   const fs = size === 'lg' ? '13px' : '11px';
   const px = size === 'lg' ? '10px' : '7px';
   const py = size === 'lg' ? '5px' : '3px';
@@ -62,7 +131,8 @@ function StatusBadge({ status, size = 'sm' }) {
           animation: 'pulse-dot 1.2s ease-in-out infinite',
         }} />
       )}
-      {!isProcessing && (
+      {!isProcessing && meta.icon && <span aria-hidden="true" style={{ fontSize: '1em', lineHeight: 1 }}>{meta.icon}</span>}
+      {!isProcessing && !meta.icon && (
         <span style={{
           width: '5px', height: '5px', borderRadius: '50%',
           background: meta.color, display: 'inline-block',
@@ -174,6 +244,9 @@ function FileUploadZone({ accept, acceptLabel, onFile, file, error }) {
 
   return (
     <div
+      role="button" tabIndex={0}
+      aria-label={file ? `Selected file ${file.name}. Choose another file` : `Choose a file. ${acceptLabel || ''}`}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inputRef.current.click(); } }}
       onClick={() => inputRef.current.click()}
       onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)}
@@ -185,8 +258,8 @@ function FileUploadZone({ accept, acceptLabel, onFile, file, error }) {
         background: dragging ? 'oklch(0.46 0.19 145 / 0.07)' : file ? 'oklch(0.46 0.19 145 / 0.08)' : 'var(--bg-elevated)',
       }}
     >
-      <input ref={inputRef} type="file" accept={accept} style={{ display: 'none' }}
-        onChange={e => e.target.files[0] && onFile(e.target.files[0])} />
+      <input ref={inputRef} type="file" accept={accept} style={{ display: 'none' }} tabIndex={-1} aria-hidden="true"
+        onChange={e => { if (e.target.files[0]) onFile(e.target.files[0]); e.target.value = ''; }} />
       {file ? (
         <>
           <div style={{ fontSize: '28px', marginBottom: '8px' }}>📄</div>
@@ -204,7 +277,7 @@ function FileUploadZone({ accept, acceptLabel, onFile, file, error }) {
           <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px' }}>{acceptLabel}</div>
         </>
       )}
-      {error && <div style={{ fontSize: '12px', color: 'oklch(0.65 0.20 25)', marginTop: '8px', fontWeight: 500 }}>{error}</div>}
+      {error && <div role="alert" style={{ fontSize: '12px', color: TONE.danger, marginTop: '8px', fontWeight: 500 }}>{error}</div>}
     </div>
   );
 }
@@ -213,10 +286,11 @@ function FileUploadZone({ accept, acceptLabel, onFile, file, error }) {
 function PatientIdField({ value, onChange }) {
   return (
     <div>
-      <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+      <label htmlFor="patient-id-field" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
         Patient ID <span style={{ color: 'var(--text-muted)', fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>(optional)</span>
       </label>
       <input
+        id="patient-id-field"
         value={value} onChange={e => onChange(e.target.value)}
         placeholder="e.g. PT-20240125-001"
         style={{
@@ -284,14 +358,14 @@ function ApiErrorAlert({ message }) {
 }
 
 // ─── UncertaintyBanner ────────────────────────────────────────────────────────
-function UncertaintyBanner({ message }) {
+function UncertaintyBanner({ message, strong = false, ...rest }) {
   return (
-    <div style={{
-      background: 'oklch(0.75 0.14 60 / 0.1)', border: '1px solid oklch(0.75 0.14 60 / 0.35)',
+    <div {...rest} style={{
+      background: 'oklch(0.75 0.14 60 / 0.1)', border: `${strong ? 2 : 1}px solid oklch(0.75 0.14 60 / ${strong ? 0.8 : 0.35})`,
       borderRadius: '6px', padding: '12px 14px', display: 'flex', gap: '10px', alignItems: 'center',
     }}>
-      <span style={{ fontSize: '16px' }}>◬</span>
-      <span style={{ fontSize: '13px', color: 'oklch(0.75 0.14 60)', fontWeight: 500 }}>{message}</span>
+      <span aria-hidden="true" style={{ fontSize: '16px', color: TONE.warn }}>◬</span>
+      <span style={{ fontSize: '13px', color: TONE.warn, fontWeight: strong ? 700 : 500 }}>{message}</span>
     </div>
   );
 }
@@ -353,14 +427,14 @@ function Card({ children, style = {} }) {
 }
 
 // ─── SegmentedControl ─────────────────────────────────────────────────────────
-function SegmentedControl({ options, value, onChange }) {
+function SegmentedControl({ options, value, onChange, ariaLabel }) {
   return (
-    <div style={{
-      display: 'inline-flex', background: 'var(--bg-elevated)',
+    <div role="group" aria-label={ariaLabel} style={{
+      display: 'inline-flex', flexWrap: 'wrap', maxWidth: '100%', background: 'var(--bg-elevated)',
       border: '1px solid var(--border)', borderRadius: '8px', padding: '3px', gap: '2px',
     }}>
       {options.map(opt => (
-        <button key={opt.value} onClick={() => onChange(opt.value)} style={{
+        <button key={opt.value} type="button" aria-pressed={value === opt.value} onClick={() => onChange(opt.value)} style={{
           padding: '7px 14px', borderRadius: '6px', border: 'none', cursor: 'pointer',
           fontSize: '12px', fontWeight: 600, transition: 'all 0.18s ease',
           background: value === opt.value ? 'oklch(0.46 0.19 145)' : 'transparent',
@@ -374,13 +448,15 @@ function SegmentedControl({ options, value, onChange }) {
 }
 
 // ─── Button ──────────────────────────────────────────────────────────────────
-function Button({ children, onClick, variant = 'primary', disabled, style = {} }) {
+// Extra props (type, title, id, aria-*, data-testid, onKeyDown ...) go to the <button>. `type` is not defaulted:
+// existing callers inside a <form> rely on the browser's submit default.
+function Button({ children, onClick, variant = 'primary', disabled, style = {}, ...rest }) {
   const [hov, setHov] = useState(false);
   const bg = variant === 'primary'
     ? (disabled ? 'oklch(0.70 0.13 195 / 0.4)' : hov ? 'oklch(0.52 0.19 145)' : 'oklch(0.46 0.19 145)')
     : hov ? 'var(--bg-hover)' : 'var(--bg-elevated)';
   return (
-    <button onClick={disabled ? undefined : onClick} disabled={!!disabled} aria-disabled={!!disabled}
+    <button {...rest} onClick={disabled ? undefined : onClick} disabled={!!disabled} aria-disabled={!!disabled}
       onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}
       style={{
         padding: '10px 20px', borderRadius: '7px', border: variant === 'ghost' ? '1px solid var(--border)' : 'none',
@@ -706,7 +782,7 @@ Object.assign(window, {
   CitationList, ApiErrorAlert, UncertaintyBanner,
   EmptyResultState, ResultHeader, SectionLabel,
   Card, SegmentedControl, Button, EntityChip,
-  STATUS_META,
+  STATUS_META, TONE, useMediaQuery, ConfidenceDot, confidenceTone,
   authStore, apiFetch, authWsUrl, openAuthWebSocket, logout, apiErrorMessage,
   currentUserRole, normalizeJobStatus, resolveResultStatus,
   LoginScreen, AUTH_LOGOUT_EVENT, AUTH_LOGIN_EVENT,

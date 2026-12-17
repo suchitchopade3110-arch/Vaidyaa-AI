@@ -53,7 +53,112 @@
   ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
 
   button { font-family: var(--font-sans); }
-  input, textarea { font-family: var(--font-sans); }
+  input, textarea, select { font-family: var(--font-sans); }
+
+  /* ── P2 T18: what inline styles cannot express (focus rings, media/container queries) ─────────────── */
+  :root { --focus-ring: oklch(0.48 0.15 255); }
+  :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+
+  /* app shell: at phone width the sidebar is compact and the top bar keeps only what fits */
+  .vx-main { padding: 28px 32px; }
+  .vx-topbar { padding: 0 24px; }
+  @media (max-width: 720px) {
+    .vx-main { padding: 16px 12px; }
+    .vx-topbar { padding: 0 10px; }
+    .vx-hide-narrow { display: none !important; }
+    .vx-sr-narrow {
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+    }
+  }
+
+  /* review screen (ui/review-screen.jsx): page pane beside the table when there is room, else stacked */
+  .rv-screen { container-type: inline-size; }
+  .rv-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+  .rv-layout.rv-two-pane { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
+  .rv-two-pane .rv-page-pane { position: sticky; top: 64px; }
+  .rv-page-scroll { max-height: 70vh; overflow: auto; }
+  .rv-pane-btn:disabled { opacity: 0.45; cursor: not-allowed !important; }
+  .rv-two-pane .rv-page-scroll { max-height: calc(100vh - 200px); }
+
+  /* review rows: stacked cards by default, one line per row when the table is wide */
+  .rv-table { container-type: inline-size; }
+  .rv-head { display: none; }
+  .rv-row {
+    display: grid; column-gap: 10px; row-gap: 6px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      "name name status"
+      "value unit range"
+      "flag conf conf"
+      "reason reason reason"
+      "actions actions actions";
+  }
+  .rv-c-name { grid-area: name; } .rv-c-value { grid-area: value; } .rv-c-unit { grid-area: unit; }
+  .rv-c-range { grid-area: range; } .rv-c-flag { grid-area: flag; } .rv-c-conf { grid-area: conf; }
+  .rv-c-reason { grid-area: reason; } .rv-c-status { grid-area: status; justify-self: end; text-align: right; }
+  .rv-c-actions { grid-area: actions; }
+  .rv-row > *, .rv-head > * { min-width: 0; overflow-wrap: anywhere; }
+  .rv-label {
+    display: block; font-size: 10px; font-weight: 700; color: var(--text-muted);
+    text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 2px;
+  }
+  .rv-unread .rv-c-value, .rv-unread .rv-c-unit, .rv-unread .rv-c-range, .rv-unread .rv-c-flag { display: none; }
+  @container (min-width: 460px) and (max-width: 899.98px) {
+    .rv-row {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 0.8fr) minmax(0, 1fr);
+      grid-template-areas:
+        "name name name name status"
+        "value unit range flag conf"
+        "reason reason reason reason reason"
+        "actions actions actions actions actions";
+    }
+  }
+  @container (min-width: 900px) {
+    .rv-head, .rv-row {
+      grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1.3fr) minmax(0, 0.6fr)
+                             minmax(0, 0.8fr) minmax(0, 2fr) 104px 196px;
+      grid-template-areas: "name value unit range flag conf reason status actions";
+      align-items: center;
+    }
+    .rv-head { display: grid; column-gap: 10px; }
+    .rv-label { display: none; }
+    .rv-c-status { justify-self: start; text-align: left; }
+    .rv-unread .rv-c-name { grid-column: 1 / 6; }
+  }
+
+  /* source text on hover AND keyboard focus (FR-7.2) */
+  .src-tip { position: relative; cursor: help; border-bottom: 1px dotted currentColor; white-space: nowrap; }
+  .src-tip-text {
+    display: none; position: absolute; z-index: 20; right: 0; top: calc(100% + 6px);
+    width: max-content; max-width: min(300px, 80vw); padding: 6px 9px; border-radius: 6px;
+    background: oklch(0.25 0.02 145); color: #fff; font-family: var(--font-mono); font-size: 11px;
+    font-weight: 500; line-height: 1.45; white-space: normal; text-align: left; overflow-wrap: anywhere;
+  }
+  .src-tip:hover .src-tip-text, .src-tip:focus .src-tip-text { display: block; }
+
+  /* result lab table: a real table when wide, labelled cards when narrow */
+  .lab-table-wrap { container-type: inline-size; }
+  .lab-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .lab-table th { padding: 9px 12px; text-align: left; }
+  .lab-table td { padding: 9px 12px; vertical-align: top; }
+  .lab-table td .lab-cell-label { display: none; }
+  @container (max-width: 600px) {
+    .lab-table thead {
+      position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+    }
+    .lab-table, .lab-table tbody, .lab-table tr, .lab-table td { display: block; width: 100%; }
+    .lab-table tr { border: 1px solid var(--border) !important; border-radius: 8px; margin-bottom: 8px; padding: 4px 0; }
+    .lab-table td { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 4px 12px; text-align: right; }
+    .lab-table td .lab-cell-label {
+      display: inline; text-align: left; font-size: 10px; font-weight: 700; color: var(--text-muted);
+      text-transform: uppercase; letter-spacing: 0.06em; flex-shrink: 0;
+    }
+  }
 </style>
 
 <script src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
@@ -65,6 +170,7 @@
 <div id="root"></div>
 
 <script type="text/babel" src="shared.jsx"></script>
+<script type="text/babel" src="review-screen.jsx"></script>
 <script type="text/babel" src="report-qr-widget.jsx"></script>
 <script type="text/babel" src="dashboard.jsx"></script>
 <script type="text/babel" src="claim-verifier.jsx"></script>
@@ -115,6 +221,7 @@ function Sidebar({ active, onNavigate, compact }) {
           return (
             <button key={item.id} onClick={() => onNavigate(item.id)}
               title={compact ? item.label : undefined}
+              aria-label={item.label} aria-current={isActive ? 'page' : undefined}
               style={{
                 display: 'flex', alignItems: 'center', gap: '10px',
                 padding: compact ? '10px' : '9px 12px',
@@ -129,7 +236,7 @@ function Sidebar({ active, onNavigate, compact }) {
               onMouseEnter={e => { if (!isActive) { e.currentTarget.style.background = 'oklch(0.46 0.19 145 / 0.12)'; e.currentTarget.style.color = 'oklch(0.32 0.12 145)'; } }}
               onMouseLeave={e => { e.currentTarget.style.background = isActive ? 'oklch(0.46 0.19 145)' : 'transparent'; e.currentTarget.style.color = isActive ? '#fff' : 'oklch(0.32 0.12 145)'; }}
             >
-              <span style={{ fontSize: '16px', flexShrink: 0 }}>{item.icon}</span>
+              <span aria-hidden="true" style={{ fontSize: '16px', flexShrink: 0 }}>{item.icon}</span>
               {!compact && <span>{item.label}</span>}
             </button>
           );
@@ -153,33 +260,33 @@ function Sidebar({ active, onNavigate, compact }) {
 function Topbar({ page, onToggleCompact, compact }) {
   const pageInfo = NAV.find(n => n.id === page) || NAV[0];
   return (
-    <header style={{
+    <header className="vx-topbar" style={{
       height: '52px', borderBottom: '1px solid var(--border)',
-      display: 'flex', alignItems: 'center', padding: '0 24px',
+      display: 'flex', alignItems: 'center', gap: '10px',
       justifyContent: 'space-between', background: 'var(--bg-surface)',
       position: 'sticky', top: 0, zIndex: 30, flexShrink: 0,
     }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-        <button onClick={onToggleCompact} style={{
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+        <button className="vx-hide-narrow" onClick={onToggleCompact} aria-label={compact ? 'Expand the sidebar' : 'Collapse the sidebar'} style={{
           background: 'transparent', border: 'none', cursor: 'pointer',
           color: 'var(--text-muted)', fontSize: '16px', padding: '4px', borderRadius: '4px',
         }}>☰</button>
-        <div style={{ width: '1px', height: '16px', background: 'var(--border)' }} />
-        <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>{pageInfo.icon}</span>
-        <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)' }}>{pageInfo.label}</span>
+        <div className="vx-hide-narrow" style={{ width: '1px', height: '16px', background: 'var(--border)' }} />
+        <span aria-hidden="true" style={{ fontSize: '13px', color: 'var(--text-muted)' }}>{pageInfo.icon}</span>
+        <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{pageInfo.label}</span>
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexShrink: 0 }}>
+        <div className="vx-hide-narrow" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <div style={{ width: '7px', height: '7px', borderRadius: '50%', background: 'oklch(0.46 0.19 145)', boxShadow: '0 0 6px oklch(0.46 0.19 145)' }} />
           <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>API ONLINE</span>
         </div>
-        <div style={{ width: '1px', height: '16px', background: 'var(--border)' }} />
-        <div style={{ padding: '5px 12px', background: 'oklch(0.75 0.14 60 / 0.12)', border: '1px solid oklch(0.75 0.14 60 / 0.3)', borderRadius: '5px' }}>
-          <span style={{ fontSize: '11px', fontWeight: 700, color: 'oklch(0.75 0.14 60)' }}>⚕ Medical Disclaimer Active</span>
+        <div className="vx-hide-narrow" style={{ width: '1px', height: '16px', background: 'var(--border)' }} />
+        <div title="Medical disclaimer active" style={{ padding: '5px 10px', background: 'oklch(0.75 0.14 60 / 0.12)', border: '1px solid oklch(0.75 0.14 60 / 0.3)', borderRadius: '5px', whiteSpace: 'nowrap' }}>
+          <span style={{ fontSize: '11px', fontWeight: 700, color: 'oklch(0.50 0.12 60)' }}><span aria-hidden="true">⚕</span><span className="vx-sr-narrow"> Medical Disclaimer Active</span></span>
         </div>
-        <div style={{ width: '1px', height: '16px', background: 'var(--border)' }} />
+        <div className="vx-hide-narrow" style={{ width: '1px', height: '16px', background: 'var(--border)' }} />
         {authStore.getUser() && (
-          <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{authStore.getUser()}</span>
+          <span className="vx-hide-narrow" style={{ fontSize: '11px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{authStore.getUser()}</span>
         )}
         <button onClick={() => logout()} title="Sign out" style={{
           background: 'var(--bg-elevated)', border: '1px solid var(--border)', cursor: 'pointer',
@@ -191,8 +298,16 @@ function Topbar({ page, onToggleCompact, compact }) {
 }
 
 function App() {
-  const [page, setPage] = useState('dashboard');
-  const [compact, setCompact] = useState(false);
+  // nav = {page, params}: params carry context between pages (the dashboard's review queue passes
+  // {reviewJobId}, which the Report Analyzer resumes; plans/P2.md 8.4).
+  const [nav, setNav] = useState({ page: 'dashboard', params: {} });
+  const page = nav.page;
+  const onNavigate = (nextPage, params) => setNav({ page: nextPage, params: params || {} });
+  const setPage = (nextPage) => onNavigate(nextPage);
+  const [userCompact, setCompact] = useState(false);
+  // At phone width the sidebar is always compact (360 px must not scroll sideways).
+  const narrow = useMediaQuery('(max-width: 720px)');
+  const compact = narrow || userCompact;
   const [tweaks] = useState(TWEAK_DEFAULTS);
 
   useEffect(() => {
@@ -209,9 +324,9 @@ function App() {
   const [showTweaks, setShowTweaks] = useState(false);
 
   const pageMap = {
-    dashboard: <Dashboard onNavigate={setPage} />,
+    dashboard: <Dashboard onNavigate={onNavigate} />,
     claim:     <ClaimVerifier />,
-    report:    <ReportAnalyzer />,
+    report:    <ReportAnalyzer resumeJobId={nav.params.reviewJobId} onNavigate={onNavigate} />,
     image:     <ImageAnalysis />,
     jobs:      <JobTracker />,
   };
@@ -221,7 +336,8 @@ function App() {
       <Sidebar active={page} onNavigate={setPage} compact={compact} />
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
         <Topbar page={page} onToggleCompact={() => setCompact(c => !c)} compact={compact} />
-        <main style={{ flex: 1, overflowY: 'auto', padding: '28px 32px', animation: 'fade-in 0.2s ease' }} key={page}>
+        {/* No overflow on <main>: a scroll container here would stop the review screen's sticky page pane. */}
+        <main className="vx-main" style={{ flex: 1, minWidth: 0, animation: 'fade-in 0.2s ease' }} key={`${page}:${nav.params.reviewJobId || ''}`}>
           {pageMap[page]}
         </main>
       </div>
