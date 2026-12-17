@@ -162,6 +162,32 @@ def _flag_color(flag: str):
     return PRIMARY
 
 
+def _source_label(value: dict) -> str:
+    """Provenance cell of a lab row (plans/P2.md 8.6, FR-7.2): ``p. 2 · 85 %``, ``CSV row 4``, ``added``, plus
+    ``· edited``. Text only, never colour. Confidence is shown only when below 100 % (a perfectly read row needs no
+    qualifier). Rows without provenance (pre-P2 results) show an empty cell."""
+    status = str(value.get("review_status") or "").lower()
+    origin = str(value.get("origin") or "").lower()
+    page = value.get("source_page")
+    parts: list[str] = []
+    if status == "added" or origin == "manual":
+        parts.append("added")
+    elif page is not None:
+        parts.append(f"p. {int(page)}")
+    elif origin == "csv":
+        index = value.get("row_index")
+        parts.append(f"CSV row {int(index) + 1}" if isinstance(index, int) else "CSV row")
+    try:
+        conf = float(value.get("confidence"))
+    except (TypeError, ValueError):
+        conf = None
+    if conf is not None and conf < 1.0 and parts and parts[0] != "added":
+        parts.append(f"{round(conf * 100)} %")
+    if status == "edited":
+        parts.append("edited")
+    return " · ".join(parts)
+
+
 def _to_percent(value: Any) -> float:
     try:
         number = float(value or 0)
@@ -418,6 +444,7 @@ def generate_report_pdf(report_data: dict, signed: bool = True) -> bytes:
                 Paragraph('<font color="#FFFFFF"><b>Result</b></font>', styles["Small"]),
                 Paragraph('<font color="#FFFFFF"><b>Reference</b></font>', styles["Small"]),
                 Paragraph('<font color="#FFFFFF"><b>Flag</b></font>', styles["Small"]),
+                Paragraph('<font color="#FFFFFF"><b>Source</b></font>', styles["Small"]),
             ]
         ]
         for value in lab_values:
@@ -430,10 +457,11 @@ def generate_report_pdf(report_data: dict, signed: bool = True) -> bytes:
                     Paragraph(str(name)[:40], styles["Small"]),
                     Paragraph(f"{result} {unit}".strip()[:30], styles["Small"]),
                     Paragraph(str(value.get("reference", "--"))[:30], styles["Small"]),
-                    Paragraph(f'<font color="{_hex(_flag_color(flag))}"><b>{flag}</b></font>', styles["Small"]),
+                    Paragraph(f'<font color="{_hex(_flag_color(flag))}"><b>{str(flag).replace("_", " ")}</b></font>', styles["Small"]),
+                    Paragraph(_source_label(value), styles["Small"]),
                 ]
             )
-        table = Table(rows, colWidths=[55 * mm, 38 * mm, 48 * mm, 24 * mm])
+        table = Table(rows, colWidths=[50 * mm, 34 * mm, 40 * mm, 20 * mm, 26 * mm])
         table.setStyle(
             TableStyle(
                 [

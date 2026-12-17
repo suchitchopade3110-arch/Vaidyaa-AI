@@ -2048,3 +2048,90 @@ def test_report_state_machine_allows_exactly_the_plan_transitions():
     assert [states.progress(s) for s in ("queued", "extracting", "awaiting_review", "scoring", "completed",
                                          "failed")] == [0.0, 0.25, 0.5, 0.75, 1.0, 1.0]
     assert set(states.PRE_CONFIRM_STATES) == {"queued", "extracting", "awaiting_review", "scoring"}
+
+
+# ── T14: provenance in the PDF and the QR payload (FR-7.2, S9) ────────────────────────────────────────────
+
+def _pdf_text(report_data: dict) -> str:
+    from app.services.pdf_report import generate_report_pdf
+
+    with fitz.open(stream=generate_report_pdf(report_data), filetype="pdf") as doc:
+        return "\n".join(page.get_text() for page in doc)
+
+
+def _scored(test, result, unit, flag, **prov):
+    return {"field": test, "test": test, "result": result, "unit": unit, "reference": "1 - 9", "flag": flag, **prov}
+
+
+def test_pv07_pdf_source_column_shows_page_confidence_edited_and_added():
+    """A page-1 accepted row, a page-2 edited row, a manual row, a low-confidence scan row and a CSV row."""
+    text = _pdf_text({"risk_label": "low", "lab_values": [
+        _scored("Haemoglobin", 14.2, "g/dL", "NORMAL", source_page=1, confidence=1.0, review_status="accepted"),
+        _scored("Serum Potassium", 6.9, "mmol/L", "CRITICAL_HIGH", source_page=2, confidence=1.0,
+                review_status="edited"),
+        _scored("Serum Calcium", 9.1, "mg/dL", "NORMAL", source_page=None, confidence=1.0, review_status="added",
+                origin="manual"),
+        _scored("Serum Sodium", 139, "mmol/L", "NORMAL", source_page=3, confidence=0.85, review_status="accepted"),
+        _scored("Glucose", 92, "mg/dL", "NORMAL", source_page=None, confidence=1.0, review_status="accepted",
+                origin="csv", row_index=3),
+    ]})
+    flat = re.sub(r"\s*\n\s*", " ", text)
+    assert "Source" in text
+    assert "p. 1" in flat and "p. 2 · edited" in flat and "added" in flat
+    assert "p. 3 · 85 %" in flat and "CSV row 4" in flat
+    # a perfectly read row carries no confidence figure; the flag keeps its text next to the colour
+    assert "p. 1 · 100" not in flat
+    assert "CRITICAL HIGH" in flat and "6.9" in flat
+
+
+def test_pv07_a_result_without_provenance_still_renders_with_an_empty_source_cell():
+    text = _pdf_text({"lab_values": [_scored("Haemoglobin", 14.2, "g/dL", "NORMAL")]})
+    assert "Source" in text and "Haemoglobin" in text and "14.2" in text and "p. " not in text
+
+
+def test_qr_payload_passes_provenance_and_review_state_through_without_raw_text_or_boxes():
+    from app.services.qr_service import _normalize_lab_values
+
+    (row,) = _normalize_lab_values([_scored("Serum Potassium", 6.9, "mmol/L", "CRITICAL_HIGH", source_page=2,
+                                            confidence=0.85, review_status="edited", source_bbox=[1, 2, 3, 4],
+                                            source_text="Serum Potassium 6.9", row_id="r1")])
+    assert (row["source_page"], row["confidence"], row["review_status"]) == (2, 0.85, "edited")
+    assert "source_bbox" not in row and "source_text" not in row
+
+
+def test_s9_1_every_scored_row_carries_the_extracted_rows_provenance_and_edits_keep_it(review):
+    f = review
+    a = f.user()
+    job = f.uploaded(a, N1)
+    before = {r["row_id"]: r for r in f.extraction(job, a)["rows"]}
+    assert f.patch(job, f.row(job, a, "Platelet"), a, status="deleted").status_code == 200
+    assert f.patch(job, f.row(job, a, "Total Leucocyte"), a, unit_raw="x10^3/uL").status_code == 200
+    k_id = patch_value(f, job, "Serum Potassium", "6.9", a)
+    added = f.add_row(job, a, name_raw="Serum Calcium", value_raw="9.1", unit_raw="mg/dL", specimen="serum")
+    assert added.status_code in (200, 201), added.text
+    assert f.confirm_api(job, a).status_code == 202
+    assert f.status(job) == "completed"
+    result = f.result(job, a)
+    scored = result["lab_values"]
+    assert scored and all(v.get("row_id") for v in scored)
+    seen = set()
+    for v in scored:
+        seen.add(v["row_id"])
+        if v["row_id"] in before:                                  # an extracted row: provenance is the extraction's
+            src = before[v["row_id"]]
+            for key in ("source_page", "source_bbox", "source_text", "confidence"):
+                assert v[key] == src[key], (v["test"], key)
+        else:                                                      # the manual row has none of its own
+            assert v["review_status"] == "added" and v["source_page"] is None
+    assert k_id in seen
+    k = next(v for v in scored if v["row_id"] == k_id)
+    assert (k["review_status"], k["source_page"], k["source_text"]) == (
+        "edited", before[k_id]["source_page"], before[k_id]["source_text"])
+    assert before[k_id]["source_page"] == 1 and "4.2" in k["source_text"]       # the ORIGINAL printed line
+    # AC-1.4 in the PDF: the deleted row never appears, the edited value and the labels do
+    pdf = f.api.get(f"/api/v1/report/{job}/pdf", headers=f.h(a))
+    assert pdf.status_code == 200
+    with fitz.open(stream=pdf.content, filetype="pdf") as doc:
+        flat = re.sub(r"\s*\n\s*", " ", "\n".join(p.get_text() for p in doc))
+    assert "latelet" not in flat and "12000" not in flat and "12,000" not in flat
+    assert "6.9" in flat and "p. 1 · edited" in flat and "added" in flat

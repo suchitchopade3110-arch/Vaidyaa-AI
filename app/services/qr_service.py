@@ -298,6 +298,12 @@ def _normalize_lab_values(lab_values: Any) -> list[dict[str, Any]]:
             "unit": item.get("unit", ""),
             "reference": item.get("reference") or item.get("reference_range") or item.get("ref") or "-",
             "flag": item.get("flag") or item.get("severity") or ("ABNORMAL" if item.get("abnormal") else "NORMAL"),
+            # provenance and review state pass through (plans/P2.md 8.6, FR-7.2); never source_text or bbox (S10)
+            "source_page": item.get("source_page"),
+            "confidence": item.get("confidence"),
+            "review_status": item.get("review_status"),
+            "origin": item.get("origin"),
+            "row_index": item.get("row_index"),
         })
     return rows
 
