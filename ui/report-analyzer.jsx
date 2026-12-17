@@ -7,32 +7,21 @@
 // UX-20: Drug interaction chips
 // UX-19: Bias audit dashboard
 
-const { useState, useRef } = React;
+const { useState, useRef, useEffect } = React;
 const API_BASE = `${window.location.origin}/api/v1`;
 
-const REPORT_STEPS = {
-  lab: [
-    { label: 'OCR Extraction', desc: 'PaddleOCR reading report' },
-    { label: 'Groq NER', desc: 'Extracting values and conditions' },
-    { label: 'Ensemble Model', desc: 'XGBoost + anomaly + clinical consensus' },
-    { label: 'Differential Dx', desc: 'Differential diagnosis chain' },
-    { label: 'LLM/RAG Synthesis', desc: 'Clinical narrative generation' },
-  ],
-  clinical: [
-    { label: 'OCR Extraction', desc: 'Parsing clinical note' },
-    { label: 'Groq NER', desc: 'Conditions, medications, procedures' },
-    { label: 'Ensemble Model', desc: 'Severity and risk assessment' },
-    { label: 'Differential Dx', desc: 'Differential diagnosis chain' },
-    { label: 'LLM/RAG Synthesis', desc: 'Summarization and recommendations' },
-  ],
-  discharge: [
-    { label: 'OCR Extraction', desc: 'Discharge summary parsing' },
-    { label: 'Groq NER', desc: 'Diagnoses, medications, follow-up' },
-    { label: 'Ensemble Model', desc: 'Readmission risk model' },
-    { label: 'Differential Dx', desc: 'Risk factor identification' },
-    { label: 'LLM/RAG Synthesis', desc: 'Care gap identification' },
-  ],
-};
+// P2 review flow (plans/P2.md 3.5, 8.3): every report is read, reviewed by a clinician, and only then scored.
+const REVIEW_FLOW_STEPS = [
+  { label: 'Queued', desc: 'File received' },
+  { label: 'Reading the report', desc: 'Text, tables and where each value sits on the page' },
+  { label: 'Your review', desc: 'Check the flagged rows, then confirm' },
+  { label: 'Scoring', desc: 'Lab engine on the confirmed rows only' },
+];
+const STEP_FOR_STATUS = { queued: 0, extracting: 1, awaiting_review: 2, scoring: 3, completed: 4 };
+
+// Upload types and limits (plans/P2.md 4.8): .pdf 20 MB; .csv and images 10 MB.
+const REPORT_FILE_LIMITS_MB = { '.pdf': 20, '.csv': 10, '.png': 10, '.jpg': 10, '.jpeg': 10 };
+const REPORT_ACCEPT = Object.keys(REPORT_FILE_LIMITS_MB).join(',');
 
 const getFlagColor = (flag) => {
   const f = (flag || '').toUpperCase();
@@ -532,7 +521,9 @@ function PatientDemographicsFields({ sex, onSexChange, age, onAgeChange, ageErro
   );
 }
 
-function ReportAnalyzer() {
+// Phases (plans/P2.md 8.3): idle -> running (queued/extracting) -> review -> scoring -> done; `error` when the job
+// failed or its result cannot be shown. `resumeJobId` (from the dashboard) starts from the job's stored status.
+function ReportAnalyzer({ resumeJobId, onNavigate }) {
   const [reportType, setReportType] = useState('lab');
   const [file, setFile] = useState(null);
   const [fileError, setFileError] = useState('');
@@ -540,98 +531,185 @@ function ReportAnalyzer() {
   const [patientSex, setPatientSex] = useState(''); // '' = not specified
   const [patientAge, setPatientAge] = useState('');
   const ageError = validateAge(patientAge);
-  const [phase, setPhase] = useState('idle');
-  const [step, setStep] = useState(0);
+  const [phase, setPhase] = useState(resumeJobId ? 'resuming' : 'idle');
+  const [jobStatus, setJobStatus] = useState('');
   const [stepLabel, setStepLabel] = useState('');
   const [result, setResult] = useState(null);
   const [elapsed, setElapsed] = useState(0);
-  const [serverJobId, setServerJobId] = useState('');
+  const [serverJobId, setServerJobId] = useState(resumeJobId || '');
+  const [jobError, setJobError] = useState(null);       // {message, canReopen}
+  const [reopening, setReopening] = useState(false);
   const timerRef = useRef(null);
   const wsRef = useRef(null);
   const pollRef = useRef(null);
+  const watchRef = useRef(0);                            // bumps on every new watch; stale sockets/polls stop
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
 
   const validateFile = (item) => {
-    const ext = item.name.slice(item.name.lastIndexOf('.')).toLowerCase();
-    if (!['.pdf', '.csv'].includes(ext)) { setFileError(`Invalid type "${ext}". Accepted: .pdf, .csv`); return false; }
+    const dot = item.name.lastIndexOf('.');
+    const ext = dot >= 0 ? item.name.slice(dot).toLowerCase() : '';
+    const limit = REPORT_FILE_LIMITS_MB[ext];
+    if (!limit) { setFileError(`Invalid type "${ext || item.name}". Accepted: .pdf, .csv, .png, .jpg, .jpeg`); return false; }
     if (item.size === 0) { setFileError('File is empty.'); return false; }
-    if (item.size > 20 * 1024 * 1024) { setFileError('File exceeds 20 MB limit.'); return false; }
+    if (item.size > limit * 1024 * 1024) { setFileError(`File exceeds the ${limit} MB limit for ${ext} files.`); return false; }
     setFileError('');
     return true;
   };
   const handleFile = (item) => { if (validateFile(item)) setFile(item); };
 
-  // jobStatus is the outer job/Celery state (WS or poll); the inner result's own
-  // status field is only a fallback.
-  const finishResult = (payload, jobStatus) => {
+  const startTimer = () => {
     clearInterval(timerRef.current);
+    timerRef.current = setInterval(() => setElapsed((value) => value + 1), 1000);
+  };
+
+  const stopWatching = () => {
+    watchRef.current += 1;
     clearTimeout(pollRef.current);
-    setStep((REPORT_STEPS[reportType] || []).length);
+    if (wsRef.current) {
+      try { wsRef.current.close(); } catch (error) {}
+      wsRef.current = null;
+    }
+  };
+
+  useEffect(() => () => {
+    stopWatching();
+    clearInterval(timerRef.current);
+  }, []);
+
+  const fail = (message, canReopen = false) => {
+    stopWatching();
+    clearInterval(timerRef.current);
+    setJobError({ message: message || 'The analysis failed.', canReopen });
+    setPhase('error');
+  };
+
+  // jobStatus is the outer job state; the inner result's own status field is only a fallback.
+  const finishResult = (payload, status) => {
+    clearInterval(timerRef.current);
     const processed = processPayload(payload || {}, reportType);
-    processed.status = resolveResultStatus(payload, jobStatus);
+    processed.status = resolveResultStatus(payload, status);
     setResult(processed);
+    setJobStatus('completed');
     setPhase('done');
   };
 
-  const fallbackPoll = (reportId) => {
-    const poll = async () => {
-      try {
-        const response = await apiFetch(`${API_BASE}/analyze/report/${reportId}`);
-        const payload = await response.json();
-        const status = (payload.status || '').toLowerCase();
-        if (['pending', 'processing', 'progress', 'started'].includes(status)) {
-          pollRef.current = setTimeout(poll, 2000);
-          return;
-        }
-        finishResult(payload.result || payload, payload.status);
-      } catch (error) {
-        pollRef.current = setTimeout(poll, 3000);
-      }
-    };
-    pollRef.current = setTimeout(poll, 1500);
+  // The confirmed result, read only through the S1 gate (409 until the job completed from a confirmed review).
+  const fetchResult = async (jobId) => {
+    try {
+      const response = await apiFetch(`${API_BASE}/analyze/report/report/result/${encodeURIComponent(jobId)}`);
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) { fail(apiErrorMessage(payload, `The result could not be loaded (${response.status}).`)); return; }
+      finishResult(payload, 'completed');
+    } catch (error) {
+      fail('The result could not be loaded. Check the connection and try again.');
+    }
   };
 
-  const connectWebSocket = (reportId) => {
-    const ws = openAuthWebSocket(`/ws/${encodeURIComponent(reportId)}`);
-    wsRef.current = ws;
+  // One status message (WebSocket or GET /jobs/{id}); true when the job reached a state the UI acts on.
+  const onStatus = (payload, jobId) => {
+    const status = String(payload.status || '').toLowerCase();
+    if (status && status !== 'error') setJobStatus(status);
+    if (payload.step) setStepLabel(payload.step);
+    if (status === 'awaiting_review') {
+      stopWatching();
+      clearInterval(timerRef.current);
+      setPhase('review');
+      return true;
+    }
+    if (status === 'completed') {
+      stopWatching();
+      if (payload.result_unavailable) fail(payload.result_unavailable.message);
+      else fetchResult(jobId);
+      return true;
+    }
+    if (['failed', 'low_quality', 'failure', 'error'].includes(status)) {
+      fail(payload.error || 'The analysis failed.', phaseRef.current === 'scoring');
+      return true;
+    }
+    return false;
+  };
 
-    ws.onmessage = (event) => {
+  const poll = (jobId, token) => {
+    const tick = async () => {
+      if (token !== watchRef.current) return;
       try {
-        const payload = JSON.parse(event.data);
-        const pct = payload.progress || 0;
-        const steps = REPORT_STEPS[reportType] || [];
-        setStep(Math.min(steps.length, Math.ceil((pct / 100) * steps.length)));
-        if (payload.step) setStepLabel(payload.step);
-        if (payload.status === 'SUCCESS' && payload.result) {
-          ws.close();
-          finishResult(payload.result, payload.status);
-        }
-        if (payload.status === 'FAILURE' || payload.status === 'ERROR') {
-          clearInterval(timerRef.current);
-          ws.close();
-          setFileError(payload.error || 'Job failed');
-          setPhase('idle');
-        }
+        const response = await apiFetch(`${API_BASE}/jobs/${encodeURIComponent(jobId)}`);
+        const payload = await response.json().catch(() => ({}));
+        if (token !== watchRef.current) return;
+        if (!response.ok) { fail(apiErrorMessage(payload, `Status check failed (${response.status}).`)); return; }
+        if (onStatus(payload, jobId)) return;
+      } catch (error) { /* network blip: keep polling */ }
+      if (token === watchRef.current) pollRef.current = setTimeout(tick, 2000);
+    };
+    pollRef.current = setTimeout(tick, 1000);
+  };
+
+  // Follow a job until it needs the clinician or has finished: WebSocket, falling back to polling.
+  const watchJob = (jobId) => {
+    stopWatching();
+    const token = watchRef.current;
+    let settled = false;
+    let ws;
+    try {
+      ws = openAuthWebSocket(`/ws/${encodeURIComponent(jobId)}`);
+    } catch (error) {
+      poll(jobId, token);
+      return;
+    }
+    wsRef.current = ws;
+    ws.onmessage = (event) => {
+      if (token !== watchRef.current) return;
+      try {
+        settled = onStatus(JSON.parse(event.data), jobId) || settled;
       } catch (error) {
         console.error('WebSocket parse error:', error);
       }
     };
-    ws.onerror = () => {
-      console.warn('WebSocket failed; falling back to polling');
-      try { ws.close(); } catch (error) {}
-      fallbackPoll(reportId);
+    const fallBack = () => {
+      if (settled || token !== watchRef.current) return;
+      settled = true;
+      wsRef.current = null;
+      poll(jobId, token);
     };
+    ws.onerror = () => { try { ws.close(); } catch (error) {} fallBack(); };
+    ws.onclose = fallBack;
   };
+
+  useEffect(() => {
+    if (!resumeJobId) return;
+    (async () => {
+      try {
+        const response = await apiFetch(`${API_BASE}/jobs/${encodeURIComponent(resumeJobId)}`);
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          fail(response.status === 404 ? 'This report was not found, or it is not yours.' : apiErrorMessage(payload, `Could not open the report (${response.status}).`));
+          return;
+        }
+        const status = String(payload.status || '').toLowerCase();
+        setJobStatus(status);
+        if (status === 'awaiting_review') { setPhase('review'); return; }
+        if (status === 'completed') { onStatus(payload, resumeJobId); return; }
+        if (['failed', 'low_quality'].includes(status)) { fail(payload.error, true); return; }
+        setPhase(status === 'scoring' ? 'scoring' : 'running');
+        startTimer();
+        watchJob(resumeJobId);
+      } catch (error) {
+        fail('Could not open the report. Check the connection and try again.');
+      }
+    })();
+  }, [resumeJobId]);
 
   const handleSubmit = async () => {
     if (!file) { setFileError('Please upload a report file.'); return; }
     if (ageError) return;
     setPhase('running');
-    setStep(0);
+    setJobStatus('queued');
     setResult(null);
     setElapsed(0);
     setStepLabel('');
-    clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => setElapsed((value) => value + 1), 1000);
+    setJobError(null);
+    startTimer();
     try {
       const formData = new FormData();
       formData.append('file', file);
@@ -648,7 +726,7 @@ function ReportAnalyzer() {
       const payload = await response.json();
       const reportId = payload.job_id || payload.id || payload.task_id;
       setServerJobId(reportId);
-      connectWebSocket(reportId);
+      watchJob(reportId);
     } catch (error) {
       clearInterval(timerRef.current);
       setFileError(error.message);
@@ -656,64 +734,111 @@ function ReportAnalyzer() {
     }
   };
 
-  const reset = () => {
-    clearInterval(timerRef.current);
-    clearTimeout(pollRef.current);
-    if (wsRef.current) {
-      try { wsRef.current.close(); } catch (error) {}
-      wsRef.current = null;
+  const onReviewConfirmed = () => {
+    setPhase('scoring');
+    setJobStatus('scoring');
+    setStepLabel('');
+    setElapsed(0);
+    startTimer();
+    watchJob(serverJobId);
+  };
+
+  const reopenReview = async () => {
+    if (!serverJobId || reopening) return;
+    setReopening(true);
+    try {
+      const response = await apiFetch(`${API_BASE}/jobs/${encodeURIComponent(serverJobId)}/extraction/reopen`, { method: 'POST' });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) { setJobError({ message: apiErrorMessage(payload, 'This review cannot be reopened.'), canReopen: false }); return; }
+      setJobError(null);
+      setPhase('review');
+    } catch (error) {
+      setJobError({ message: 'The review could not be reopened. Try again.', canReopen: true });
+    } finally {
+      setReopening(false);
     }
+  };
+
+  const reset = () => {
+    stopWatching();
+    clearInterval(timerRef.current);
     setPhase('idle');
     setFile(null);
     setFileError('');
-    setStep(0);
+    setJobStatus('');
     setStepLabel('');
     setResult(null);
     setElapsed(0);
     setServerJobId('');
+    setJobError(null);
   };
 
-  const steps = REPORT_STEPS[reportType] || [];
+  const currentStep = STEP_FOR_STATUS[jobStatus] ?? (phase === 'scoring' ? 3 : 0);
   const anomalyMap = {};
   result?.anomalies?.forEach((item) => {
     const key = (item.test || item.field || '').toLowerCase().replace(/_/g, ' ').trim();
     if (key) anomalyMap[key] = item;
   });
 
+  const progressCard = (title, badge, note) => (
+    <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap' }}>
+      <Card style={{ flex: '1', minWidth: 'min(240px, 100%)' }}><SectionLabel>Progress</SectionLabel><PipelineStepper steps={REVIEW_FLOW_STEPS} currentStep={currentStep} /></Card>
+      <Card style={{ flex: '2', minWidth: 'min(260px, 100%)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '14px', gap: '8px' }}><SectionLabel>{title}</SectionLabel><span style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>⏱ {elapsed}s</span></div>
+        <StatusBadge status={badge} size="lg" />
+        {stepLabel && <div role="status" style={{ marginTop: '8px', fontSize: '12px', color: 'oklch(0.46 0.19 145)', fontFamily: 'var(--font-mono)' }}>→ {stepLabel}</div>}
+        <div style={{ marginTop: '14px', fontSize: '12px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', overflowWrap: 'anywhere' }}>{serverJobId || 'Initializing...'}</div>
+        {file && (
+          <div style={{ marginTop: '12px', padding: '12px', background: 'var(--bg-elevated)', borderRadius: '7px', border: '1px solid var(--border)', fontSize: '13px', overflowWrap: 'anywhere' }}>
+            <strong style={{ color: 'var(--text-primary)' }}>{file.name}</strong>
+            <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--text-muted)' }}>{reportType} · {(file.size / 1024).toFixed(1)} KB</div>
+          </div>
+        )}
+        <div style={{ marginTop: '12px', fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>{note}</div>
+        <div style={{ marginTop: '14px' }}><Button type="button" variant="ghost" onClick={reset} style={{ fontSize: '12px', padding: '7px 14px' }}>Continue in the background</Button></div>
+      </Card>
+    </div>
+  );
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       <div>
         <h1 style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>Report Analyzer</h1>
-        <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0' }}>AI-powered analysis of lab panels, urinalysis, clinical notes, and discharge summaries</p>
+        <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0' }}>Lab panels, urinalysis, clinical notes and discharge summaries: read, reviewed by you, then scored</p>
       </div>
 
       {phase === 'idle' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <Card><SectionLabel>Report Type</SectionLabel><SegmentedControl options={[{ value: 'lab', label: 'Lab Panel' }, { value: 'clinical', label: 'Clinical Note' }, { value: 'discharge', label: 'Discharge Summary' }]} value={reportType} onChange={setReportType} /></Card>
-          <Card><SectionLabel>Upload Report</SectionLabel><FileUploadZone accept=".pdf,.csv" acceptLabel="Accepts .pdf and .csv · Max 20 MB" onFile={handleFile} file={file} error={fileError} /></Card>
+          <Card><SectionLabel>Report Type</SectionLabel><SegmentedControl ariaLabel="Report type" options={[{ value: 'lab', label: 'Lab Panel' }, { value: 'clinical', label: 'Clinical Note' }, { value: 'discharge', label: 'Discharge Summary' }]} value={reportType} onChange={setReportType} /></Card>
+          <Card><SectionLabel>Upload Report</SectionLabel><FileUploadZone accept={REPORT_ACCEPT} acceptLabel="PDF up to 20 MB; CSV, PNG or JPG up to 10 MB" onFile={handleFile} file={file} error={fileError} /></Card>
           <Card style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <PatientIdField value={patientId} onChange={setPatientId} />
             <PatientDemographicsFields sex={patientSex} onSexChange={setPatientSex} age={patientAge} onAgeChange={setPatientAge} ageError={ageError} />
           </Card>
-          <Button onClick={handleSubmit} disabled={!file || !!ageError}>▤ Analyze Report</Button>
+          <Button type="button" onClick={handleSubmit} disabled={!file || !!ageError}>▤ Analyze Report</Button>
           <MedicalDisclaimer />
         </div>
       )}
 
-      {phase === 'running' && (
-        <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap' }}>
-          <Card style={{ flex: '1', minWidth: '240px' }}><SectionLabel>Pipeline</SectionLabel><PipelineStepper steps={steps} currentStep={step} /></Card>
-          <Card style={{ flex: '2', minWidth: '260px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '14px' }}><SectionLabel>Processing</SectionLabel><span style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>⏱ {elapsed}s</span></div>
-            <StatusBadge status="processing" size="lg" />
-            {stepLabel && <div style={{ marginTop: '8px', fontSize: '12px', color: 'oklch(0.46 0.19 145)', fontFamily: 'var(--font-mono)' }}>→ {stepLabel}</div>}
-            <div style={{ marginTop: '14px', fontSize: '12px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{serverJobId || 'Initializing...'}</div>
-            <div style={{ marginTop: '12px', padding: '12px', background: 'var(--bg-elevated)', borderRadius: '7px', border: '1px solid var(--border)', fontSize: '13px' }}>
-              <strong style={{ color: 'var(--text-primary)' }}>{file?.name}</strong>
-              <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--text-muted)' }}>{reportType} · {(file?.size / 1024).toFixed(1)} KB</div>
-            </div>
-            <div style={{ marginTop: '14px' }}><Button variant="ghost" onClick={reset} style={{ fontSize: '12px', padding: '7px 14px' }}>Cancel</Button></div>
-          </Card>
+      {phase === 'resuming' && <div role="status" style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Opening the report…</div>}
+
+      {phase === 'running' && progressCard('Reading', jobStatus === 'extracting' ? 'extracting' : 'pending',
+        'When reading finishes, the extracted results open here for your review. Nothing is scored before you confirm.')}
+
+      {phase === 'review' && serverJobId && window.ReviewScreen && (
+        <ReviewScreen jobId={serverJobId} onConfirmed={onReviewConfirmed}
+          onCancel={() => { reset(); if (onNavigate) onNavigate('dashboard'); }} />
+      )}
+
+      {phase === 'scoring' && progressCard('Scoring', 'scoring', 'Scoring the results you confirmed. The result opens here when it is ready.')}
+
+      {phase === 'error' && jobError && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <ApiErrorAlert message={jobError.message} />
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            {jobError.canReopen && <Button type="button" onClick={reopenReview} disabled={reopening}>{reopening ? 'Reopening…' : 'Reopen the review'}</Button>}
+            <Button type="button" variant="ghost" onClick={reset}>Upload a report</Button>
+          </div>
         </div>
       )}
 
@@ -721,7 +846,7 @@ function ReportAnalyzer() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <CriticalBanner alerts={result.criticalAlerts} rows={result.labValues} />
           <div style={{ display: 'flex', gap: '16px', alignItems: 'stretch', flexWrap: 'wrap' }}>
-            <Card style={{ flex: 1, minWidth: '300px' }}>
+            <Card style={{ flex: 1, minWidth: 'min(300px, 100%)' }}>
               <ResultHeader status={result.status} jobId={serverJobId ? String(serverJobId).slice(0, 8) : ''} elapsed={elapsed} />
               <div style={{ marginTop: '16px', display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
                 <div style={{ flex: 1, minWidth: '160px', padding: '14px', background: 'var(--bg-elevated)', borderRadius: '8px', border: '1px solid var(--border)' }}>
@@ -754,7 +879,7 @@ function ReportAnalyzer() {
           <DifferentialDxBlock ddx={result.differential} />
 
           <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
-            <Card style={{ flex: 1, minWidth: '240px' }}>
+            <Card style={{ flex: 1, minWidth: 'min(240px, 100%)' }}>
               <SectionLabel>Anomalies Detected</SectionLabel>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {result.anomalies?.map((item, index) => (
@@ -769,7 +894,7 @@ function ReportAnalyzer() {
                 ))}
               </div>
             </Card>
-            <Card style={{ flex: 1, minWidth: '240px' }}>
+            <Card style={{ flex: 1, minWidth: 'min(240px, 100%)' }}>
               <SectionLabel>SHAP Top Factors</SectionLabel>
               {result.shap?.length > 0 ? result.shap.map((item, index) => <ShapRow key={index} factor={item.factor} score={item.score} />) : <p style={{ color: 'var(--text-muted)', fontSize: '13px', fontStyle: 'italic', marginTop: '10px' }}>SHAP not applicable for this panel type.</p>}
             </Card>
@@ -785,7 +910,7 @@ function ReportAnalyzer() {
           <Card><CitationList citations={result.citations} /></Card>
           <BiasAuditDashboard />
           <MedicalDisclaimer />
-          <Button variant="ghost" onClick={reset}>← New Report</Button>
+          <Button type="button" variant="ghost" onClick={reset}>← New Report</Button>
         </div>
       )}
     </div>
