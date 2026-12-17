@@ -98,3 +98,55 @@ def test_s1_st_04_the_review_router_never_reads_the_preliminary_flag():
     strings = {n.value for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Constant) and isinstance(n.value, str)
                and len(n.value) < 40}
     assert "prelim_flag" not in attrs and "prelim_flag" not in strings
+
+
+# ── S1-ST-01 / S1-ST-02: who may call the pipeline composition and the scorer ─────────────────────────────────
+
+def _references(path: Path, names: set[str]) -> set[str]:
+    """Names of ``names`` that a module imports, reads, or reaches as an attribute or a string (``getattr``,
+    Celery task names). Definitions are not references. Names imported from ``app.image_pipeline`` modules are a
+    different function of the same name (the segmentation runner) and are skipped."""
+    tree = ast.parse(path.read_text())
+    foreign = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and "image_pipeline" in (node.module or ""):
+            foreign.update(a.asname or a.name for a in node.names)
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and "image_pipeline" not in (node.module or ""):
+            found.update(a.name for a in node.names if a.name in names)
+        elif isinstance(node, ast.Name) and node.id in names and node.id not in foreign:
+            found.add(node.id)
+        elif isinstance(node, ast.Attribute) and node.attr in names:
+            found.add(node.attr)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in names:
+            found.add(node.value)
+    return found
+
+
+def test_s1_st_01_no_route_worker_or_service_calls_the_report_pipeline_composition():
+    """``run_report_pipeline`` (extract, accept as shown, score) is for tests and the eval harness: a production
+    path that called it would score an extraction nobody reviewed."""
+    names = {"run_report_pipeline", "run_pipeline"}
+    app = ROOT / "app"
+    scanned = [p for sub in ("api", "routes", "workers", "services") for p in (app / sub).rglob("*.py")]
+    scanned.append(app / "main.py")
+    assert len(scanned) > 40, "the scan must see the whole app (a vacuous walk proves nothing)"
+    offenders = {str(p.relative_to(ROOT)): sorted(_references(p, names)) for p in scanned if _references(p, names)}
+    assert not offenders, offenders
+
+
+def test_s1_st_01_the_scan_detects_a_reference_when_there_is_one(tmp_path):
+    bad = tmp_path / "bad.py"
+    bad.write_text("from app.pipeline import run_report_pipeline\nx = pipeline.run_pipeline\ny = getattr(m, 'run_pipeline')\n")
+    assert _references(bad, {"run_report_pipeline", "run_pipeline"}) == {"run_report_pipeline", "run_pipeline"}
+    ok = tmp_path / "ok.py"
+    ok.write_text("from app.image_pipeline.segmentor import run_pipeline\nrun_pipeline(1)\n")
+    assert _references(ok, {"run_pipeline"}) == set()
+
+
+def test_s1_st_02_score_confirmed_rows_is_called_only_by_the_scoring_task_and_the_composition():
+    """The one function that produces results has two production-path callers: the Celery scoring task (on rows a
+    clinician confirmed) and ``app.pipeline`` (the test/eval composition that accepts rows as shown)."""
+    callers = {str(p.relative_to(ROOT)) for p in (ROOT / "app").rglob("*.py") if _references(p, {"score_confirmed_rows"})}
+    assert callers == {"app/workers/pipeline_tasks.py", "app/pipeline.py"}, callers

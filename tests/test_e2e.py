@@ -410,8 +410,61 @@ class TestAC8RateLimiting:
             assert response.status_code != 429
 
 
+def _wait_for_job_status(client: httpx.Client, job_id: str, wanted: set[str], *, timeout: int = 180) -> dict[str, Any]:
+    """Poll ``GET /api/v1/jobs/{id}`` until the job reaches one of ``wanted`` (a failure or a rejection ends the
+    wait with a test failure; the P2 report states are queued, extracting, awaiting_review, scoring, completed)."""
+    deadline = time.time() + timeout
+    payload: dict[str, Any] = {}
+    while time.time() < deadline:
+        response = client.get(f"/api/v1/jobs/{job_id}")
+        assert response.status_code == 200, f"Job poll failed: {response.status_code} {response.text}"
+        payload = response.json()
+        status = _status(payload)
+        if status in wanted:
+            return payload
+        if status in FAILED_STATUSES or status in REJECTED_STATUSES:
+            pytest.fail(f"Job {job_id} ended as {status!r} while waiting for {sorted(wanted)}: {payload}")
+        time.sleep(2.0)
+    pytest.fail(f"Job {job_id} did not reach {sorted(wanted)} in {timeout}s. Last payload: {payload}")
+
+
+def _review_every_row(client: httpx.Client, job_id: str) -> dict[str, Any]:
+    """The clinician's review: resolve every row that needs review (give a missing unit, dismiss an unread line,
+    otherwise accept the row as read), then return the extraction for the revision to confirm."""
+    extraction = client.get(f"/api/v1/jobs/{job_id}/extraction")
+    assert extraction.status_code == 200, extraction.text
+    body = extraction.json()
+    assert _status(body) == "awaiting_review"
+    items = [r for r in body["rows"] if r.get("needs_review") and r.get("status") == "pending"]
+    items += [u for u in body.get("unread_lines") or [] if u.get("status") == "pending"]
+    for row in items:
+        if row.get("kind") == "unread_line":
+            change = {"status": "deleted"}                    # dismissed unread: nothing is invented from it
+        elif "NR-UNIT" in (row.get("review_codes") or []):
+            change = {"unit_raw": "x10^3/uL"}                 # the sample's one unit-less count is a platelet count
+        else:
+            change = {"status": "accepted"}
+        patched = client.patch(f"/api/v1/jobs/{job_id}/extraction/rows/{row['row_id']}",
+                               json={"version": row["version"], **change})
+        assert patched.status_code == 200, f"Review of {row.get('name_raw')!r} failed: {patched.status_code} {patched.text}"
+    refreshed = client.get(f"/api/v1/jobs/{job_id}/extraction").json()
+    assert refreshed["counts"]["pending_review"] == 0, refreshed["counts"]
+    return refreshed
+
+
+def _submit_report(client: httpx.Client, path: Path) -> str:
+    with path.open("rb") as handle:
+        response = client.post(
+            REPORT_ENDPOINT,
+            files={"file": ("sample_lab.pdf", handle, "application/pdf")},
+            data={"patient_id": "E2E-PATIENT", "gender": "male", "age": "54"},
+        )
+    assert response.status_code in (200, 201, 202), f"Report submit failed: {response.status_code} {response.text}"
+    return _task_id(response.json())
+
+
 class TestReportPipeline:
-    """Smoke coverage for OCR -> NER -> risk -> QR report flow."""
+    """Report flow: upload -> extraction -> clinician review -> confirm -> scoring -> result -> sign-off -> QR."""
 
     @pytest.fixture(scope="class")
     def sample_pdf_path(self, tmp_path_factory: pytest.TempPathFactory) -> Path:
@@ -430,14 +483,29 @@ class TestReportPipeline:
 
     @pytest.fixture(scope="class")
     def report_result(self, client: httpx.Client, sample_pdf_path: Path) -> dict[str, Any]:
-        with sample_pdf_path.open("rb") as handle:
-            response = client.post(
-                REPORT_ENDPOINT,
-                files={"file": ("sample_lab.pdf", handle, "application/pdf")},
-                data={"patient_id": "E2E-PATIENT", "gender": "male", "age": "54"},
-            )
-        assert response.status_code in (200, 201, 202), f"Report submit failed: {response.status_code} {response.text}"
-        return wait_for_task(client, REPORT_POLL_ENDPOINT, _task_id(response.json()), timeout=180)
+        job_id = _submit_report(client, sample_pdf_path)
+        _wait_for_job_status(client, job_id, {"awaiting_review"})
+        # S1: until the clinician confirms, no result of any kind is readable
+        assert client.get(f"/api/v1/analyze/report/report/result/{job_id}").status_code == 409
+        extraction = _review_every_row(client, job_id)
+        confirm = client.post(f"/api/v1/jobs/{job_id}/extraction/confirm", json={"revision": extraction["revision"]})
+        assert confirm.status_code == 202, confirm.text
+        assert confirm.json()["status"] == "scoring"
+        _wait_for_job_status(client, job_id, DONE_STATUSES)
+        result = client.get(f"/api/v1/analyze/report/report/result/{job_id}")
+        assert result.status_code == 200, result.text
+        return _unwrap_result(result.json())
+
+    def test_report_is_not_a_result_before_confirm(self, client: httpx.Client, sample_pdf_path: Path):
+        """S1: an extracted report waits for the clinician; its result, PDF and sign-off are all refused."""
+        job_id = _submit_report(client, sample_pdf_path)
+        job = _wait_for_job_status(client, job_id, {"awaiting_review"})
+        assert job.get("result") is None
+        for method, url in (("GET", f"/api/v1/analyze/report/report/result/{job_id}"),
+                            ("GET", f"/api/v1/report/{job_id}/pdf"),
+                            ("POST", f"/api/v1/jobs/{job_id}/sign-off")):
+            response = client.request(method, url, json={"model_versions": "e2e"} if method == "POST" else None)
+            assert response.status_code == 409, (url, response.status_code, response.text)
 
     def test_report_pipeline_completes(self, report_result: dict[str, Any]):
         assert _status(report_result) in DONE_STATUSES
@@ -448,6 +516,8 @@ class TestReportPipeline:
         flags = {row.get("test"): row.get("flag") for row in report_result.get("lab_values") or []}
         assert flags.get("Hemoglobin") == "LOW", flags
         assert flags.get("Fasting Blood Sugar") == "HIGH", flags
+        assert flags.get("HbA1c") == "HIGH", flags            # 7.3 % is above 5.7 and far below any critical limit
+        assert flags.get("Platelets") == "LOW", flags         # 95 x10^3/uL: below 150, above the 20-50 critical band
         assert report_result.get("risk_label") not in ("low", "unknown")
 
     def test_report_has_risk_score(self, report_result: dict[str, Any]):
