@@ -2,7 +2,7 @@
 
 **Resume protocol:** read this file, `git log`, `plans/`, `reviews/`, `docs/DECISIONS.md`.
 
-## Current phase: P2 — Review flow (T21 done; T22 independent review pending)
+## Current phase: P3 — Engine + audit (planning). P2 closed 2026-12-18.
 
 Plan: `plans/P2.md` (nami). Gate: plan §13 (G1–G8). Task state (T-numbers from plan §11):
 
@@ -68,3 +68,10 @@ fixes; the heldout aggregates for M1 and M2 are recorded then.
 
 After any restart run `scripts/dev_up.sh` (Postgres, Redis, API, Celery). X-ray weights live in `~/.torchxrayvision`
 and may need re-fetching (`HF_HUB_OFFLINE=0`, see DECISIONS).
+
+## P2 close-out (2026-12-18)
+- Independent review `reviews/P2.md`: 7.5/10 (1 HIGH F2, 1 MED F1, 6 LOW). F1-F8 all fixed with tests (F2 as a review-only critical table; engine limits remain P3). Zoro's own review: `reviews/P2-zoro.md`.
+- Gate: ruff clean; full suite 2400+ passed, 1 xfailed; `REQUIRE_E2E_UI=1 pytest tests/e2e_ui` 13 passed (AC-1.8); eval ratchet PASS; `eval/report.md` + `eval/metrics.json` = full-profile run (dev+test+heldout aggregate) at `extracted_rows` / `confirmed_v1`.
+- Full-run headline (native; M1 target <=0.5%, M2 =100%): dev M1 18.46% M2 81.19%; test M1 15.79% M2 70.27%; heldout M1 18.30% M2 71.11% (aggregate). M7 review burden ~94% (P3 tuning target). rot90 M2 0%.
+- Known P3 inputs: engine has no critical limits for Hb-high, pCO2, pO2, HCO3 (M2_post < M2); rows never read (omissions) are the dominant M2 misses; photo/rot90 accuracy; INR limit.
+- Deferred: stuck-job sweep scheduling (no Celery beat; P6); NR-WARNING reason drop (L3); extraction retries (L4); PDF "CSV row N" (L5).
