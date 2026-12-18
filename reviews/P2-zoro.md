@@ -151,5 +151,17 @@ T16 changes to `tests/test_e2e.py` keep every assertion and add two clinical one
 
 ## Re-baseline
 
-See docs/DECISIONS.md, "P2 T20". H1 adds review flags on OCR rows only; the honesty rules of plan 9.5 apply (job
-counts, denominators and `ext_rows` equal; M1 not higher and M2 not lower on any test rendering).
+H1 changes what the extractor flags, so `eval/baseline.json` was re-recorded (CI profile, test split, judge digest
+unchanged) after the honesty check of plan 9.5, by counts against the T17 baseline:
+
+| Rendering | jobs | ext_rows | M1 | M2 | M2_post | M7 |
+|---|---|---|---|---|---|---|
+| csv | 4 = 4 | 105 = 105 | 0 = 0 | 4 = 4 | 4 = 4 | 13 = 13 |
+| native | 76 = 76 | 2000 = 2000 | 318 = 318 | 26 = 26 | 23 = 23 | 2172 = 2172 |
+| scan | 20 = 20 | 473 = 473 | 81 = 81 | 11 = 11 | 10 = 10 | 385 = 385 |
+| photo | 33 = 33 | 415 = 415 | 196 -> 194 | 7 = 7 | 6 = 6 | 438 -> 440 |
+| rot90 | 4 = 4 | 9 = 9 | 74 = 74 | 0 = 0 | 0 = 0 | 15 = 15 |
+
+GT denominators equal everywhere; M3, M4, M4_post, M5 and M6 unchanged. On photo the M1 "wrong" component falls
+21 -> 19: two photo rows that were misread and would have been accepted silently are now flagged by H1. Details and
+the reasons in docs/DECISIONS.md ("P2 T20").

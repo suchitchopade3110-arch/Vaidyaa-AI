@@ -729,11 +729,11 @@
           "value": 0.6470588235294118
         },
         "review_actions": {
-          "accepted": 82,
+          "accepted": 80,
           "added": 15,
           "deleted": 63,
           "dismissed": 90,
-          "edited": 270,
+          "edited": 272,
           "missing": 177
         },
         "review_all_jobs": 1,
@@ -1500,13 +1500,13 @@
       },
       "photo": {
         "M1": {
-          "ci_high": 0.4014869032690919,
-          "ci_low": 0.32106056451985304,
+          "ci_high": 0.39774600774808067,
+          "ci_low": 0.3175000776142577,
           "den": 544,
-          "num": 196,
+          "num": 194,
           "pass": false,
           "target": "<= 1.5%",
-          "value": 0.3602941176470588
+          "value": 0.35661764705882354
         },
         "M2": {
           "ci_high": 0.8067396863412435,
@@ -1572,19 +1572,19 @@
           "value": 0.1111111111111111
         },
         "M7": {
-          "ci_high": 0.8711078954876724,
-          "ci_low": 0.8084870353936103,
+          "ci_high": 0.8746165033212658,
+          "ci_low": 0.8126143256598066,
           "den": 520,
-          "num": 438,
+          "num": 440,
           "pass": null,
           "target": "info",
-          "value": 0.8423076923076923
+          "value": 0.8461538461538461
         },
         "components": {
           "M1": {
             "invented": 0,
             "omitted": 175,
-            "wrong": 21
+            "wrong": 19
           }
         },
         "crashes": {},
@@ -1803,7 +1803,7 @@
       "version": "1"
     },
     "gate_mode": "baseline",
-    "git_sha": "820e36d82e929f92bdbe0728178f69c498dad852",
+    "git_sha": "70082bb14e8abe67a52c71004639768d271bbfc8",
     "judge": {
       "digest": "b238d8927b700e185c9b98ac16e3fdad92816300544b4ebf3d3b5933db91813e",
       "modules": {
