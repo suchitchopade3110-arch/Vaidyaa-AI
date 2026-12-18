@@ -17,7 +17,7 @@ from typing import Any, Optional
 
 from app.services.lab_engine.models import ParsedRow, ScoredRow
 from app.services.lab_engine.tokenizer import TracedRow, UnreadLine, parse_report_text_traced
-from app.services.review.layout import DocumentLayout, RowGeometry
+from app.services.review.layout import DocumentLayout, RowGeometry, stripped_lines
 from app.services.review.rows import RowData, serialize_parsed, value_raw_from_parsed
 from app.services.review.rules import RowContext, compute_confidence, review_verdict, unread_verdict
 from app.services.review.specimen import assign_specimens
@@ -104,13 +104,29 @@ def _unread_row(u: UnreadLine, geometry: RowGeometry, origin: str, source_text: 
                    source_bbox=_bbox_list(geometry), source_text=source_text, origin=origin, status="pending")
 
 
-def _row_origin(file_kind: str, layout: DocumentLayout, geometry: RowGeometry) -> str:
+def _row_origin(file_kind: str, layout: DocumentLayout, geometry: RowGeometry, line_ids: tuple[int, ...] = ()) -> str:
+    """How the row was read. A row whose lines got no box still sits on a known page: an OCR page makes it an OCR
+    row (its confidence is then not the 1.0 of native text, FR-7.1)."""
     if file_kind == "csv":
         return "csv"
-    if geometry.page is not None:
-        page = layout.page(geometry.page)
+    page_no = geometry.page
+    if page_no is None:
+        page_no = next((layout.physical[i].page for i in line_ids
+                        if 0 <= i < len(layout.physical) and layout.physical[i].page is not None), None)
+    if page_no is not None:
+        page = layout.page(page_no)
         return "ocr" if page is not None and page.method == "ocr" else "text"
     return "ocr" if file_kind == "image" else "text"
+
+
+def _csv_source(ids: tuple[int, ...], file_lines: list[str], text_lines: list[str], structured: bool) -> Optional[str]:
+    """The original line(s) of a CSV row. Structured CSV ids are 1-based file lines (``@row=N``); a ``.csv`` that is
+    not delimited is read as plain text, whose ids are 0-based indexes into the text's physical lines."""
+    if structured:
+        picked = [file_lines[i - 1] for i in ids if 0 < i <= len(file_lines)]
+    else:
+        picked = [text_lines[i] for i in ids if 0 <= i < len(text_lines)]
+    return " | ".join(picked) or None
 
 
 def _legacy_rows(raw_text: str, layout: DocumentLayout, file_kind: str, sex: Optional[str],
@@ -181,6 +197,7 @@ def _extract(file_path: str, report_type: str, sex_in: Any, age_in: Any, file_ki
     unread: list[UnreadLine] = []
     unread_count = 0
     parse_warnings: list[str] = []
+    structured = False
     if column.get("lab_values"):
         from app.services.lab_report_column_parser import column_rows_to_parsed_located
 
@@ -193,8 +210,10 @@ def _extract(file_path: str, report_type: str, sex_in: Any, age_in: Any, file_ki
         traced_rows = traced.rows
         parsed_rows = [t.row for t in traced_rows]
         unread, unread_count, parse_warnings = traced.unread, traced.unread_count, list(traced.warnings)
+        structured = traced.structured
     ids_by_row = {id(t.row): t.line_ids for t in traced_rows}
     csv_lines = _csv_lines(file_path) if file_kind == "csv" else []
+    text_lines = stripped_lines(raw_text) if file_kind == "csv" else []
 
     assign_specimens(parsed_rows)
     analysis = _pl.analyze_lab_rows(parsed_rows, sex, age, unparsed_numeric_lines=unread_count,
@@ -215,12 +234,12 @@ def _extract(file_path: str, report_type: str, sex_in: Any, age_in: Any, file_ki
             ids = ids_by_row.get(id(p), ())
             if file_kind == "csv":
                 geometry = RowGeometry(None, None, "", None)
-                src = " | ".join(csv_lines[i - 1] for i in ids if 0 < i <= len(csv_lines)) or None
+                src = _csv_source(ids, csv_lines, text_lines, structured)
                 origin, located = "csv", True
             else:
                 geometry = layout.locate(ids)
                 src = geometry.source_text or p.line or None
-                origin, located = _row_origin(file_kind, layout, geometry), geometry.bbox is not None
+                origin, located = _row_origin(file_kind, layout, geometry, ids), geometry.bbox is not None
             row = _build_row(scored, origin=origin, line_ids=ids if file_kind != "csv" else (), geometry=geometry,
                              source_text=src, located=located, sex=analysis.sex_used, all_warnings=analysis.warnings)
             key = float(min(ids)) if ids else 1e9
@@ -229,12 +248,12 @@ def _extract(file_path: str, report_type: str, sex_in: Any, age_in: Any, file_ki
     for u in unread:
         if file_kind == "csv":
             geometry = RowGeometry(None, None, "", None)
-            src = " | ".join(csv_lines[i - 1] for i in u.line_ids if 0 < i <= len(csv_lines)) or u.text
+            src = _csv_source(u.line_ids, csv_lines, text_lines, structured) or u.text
             origin = "csv"
         else:
             geometry = layout.locate(u.line_ids)
             src = geometry.source_text or u.text
-            origin = _row_origin(file_kind, layout, geometry)
+            origin = _row_origin(file_kind, layout, geometry, u.line_ids)
         items.append((float(min(u.line_ids)) if u.line_ids else 1e9, _unread_row(u, geometry, origin, src)))
 
     items.sort(key=lambda kv: kv[0])

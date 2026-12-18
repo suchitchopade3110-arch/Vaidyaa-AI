@@ -185,3 +185,34 @@ def test_csv_rows_carry_the_file_line_and_full_confidence(tmp_path):
     for r in out.rows:
         assert r.source_page is None and r.source_bbox is None and r.confidence == 1.0 and r.origin == "csv"
         assert r.review_codes == [] and not r.needs_review
+
+
+def test_m2_plain_text_csv_rows_keep_their_own_line(tmp_path):
+    """T20 M2 (S9). A ``.csv`` without a delimiter is read as plain text, whose line ids count the text's own lines
+    from 0; they used to be read as 1-based file lines, so every row showed the line above it (K 6.9 showed the
+    haemoglobin line). On a CSV job the source text is all the clinician has to check a value against."""
+    f = tmp_path / "plain.csv"
+    f.write_text("Laboratory Report 2026\n\n  Haemoglobin 14.2 g/dL 13.0 - 17.0\nSerum Potassium 6.9 mmol/L 3.5 - 5.1\n")
+    out = extract_report(str(f), "lab", "male", 45)
+    rows = [(r.name_raw, r.value_num, r.source_text) for r in out.rows if r.kind == "row"]
+    assert rows == [("Haemoglobin", 14.2, "Haemoglobin 14.2 g/dL 13.0 - 17.0"),
+                    ("Serum Potassium", 6.9, "Serum Potassium 6.9 mmol/L 3.5 - 5.1")]
+    assert all(r.origin == "csv" and r.source_page is None for r in out.rows)
+
+
+def test_l2_unlocated_row_on_an_ocr_page_is_ocr(tmp_path, monkeypatch):
+    """T20 L2 (FR-7.1). A row read by OCR whose line got no box is still an OCR row: its reading confidence is not
+    known, so it must not show the 1.0 of native text; it needs review because it could not be located."""
+    from app.services.review.layout import DocumentLayout, PageLayout
+
+    text = "Serum Potassium 4.2 mmol/L 3.5 - 5.1"
+    page = PageLayout(n=1, width=595.0, height=842.0, unit="pt", method="ocr", lines=[])
+    layout = DocumentLayout.build("pdf", text, [text], [page])
+    assert layout.physical[0].page == 1 and layout.physical[0].line is None          # precondition: no box
+    ocr = type("Ocr", (), {"raw_text": text, "confidence": 0.9, "pages": [text], "layout": layout})()
+    monkeypatch.setattr(pipeline, "_run_ocr_safe", lambda path: ocr)
+    monkeypatch.setattr(pipeline, "_parse_column_lab_report_safe", lambda path, kind: {})
+    out = extract_report(text_pdf(tmp_path / "s.pdf", [text]), "lab", "male", 45)
+    (row,) = [r for r in out.rows if r.kind == "row"]
+    assert row.origin == "ocr" and row.confidence < 1.0 and row.source_bbox is None
+    assert "NR-NOLOCATE" in row.review_codes and row.needs_review
