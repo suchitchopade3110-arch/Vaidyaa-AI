@@ -159,6 +159,45 @@ Live routes live in `app/api/v1/routes/`. Anything in `app/routes/` is legacy an
 
 ---
 
+## Review flow
+
+Uploaded lab reports are read first, and a clinician confirms what was read before any result exists.
+
+1. **Upload.** `POST /api/v1/analyze/report/{type}` accepts `.pdf` (20 MB), `.csv`, `.png`, `.jpg` and `.jpeg` (10 MB). The file content must match its type, or the route answers 415 `FILE_CONTENT_MISMATCH`. The job starts `queued`.
+2. **Review screen.** The clinician sees the source page beside the extracted rows. Each row shows its value, unit, range, printed flag, confidence, source location and the reasons it needs review. Flagged rows must be accepted, edited or deleted; unread lines must be converted or dismissed. A missed result can be added, with its specimen stated.
+3. **Confirm.** `POST /api/v1/jobs/{task_id}/extraction/confirm` quotes the revision the clinician saw. It is refused while any flagged row is still pending. Only then is the job scored (202).
+4. **Result.** The result, PDF, sign-off and QR become available when the job is `completed`.
+
+**Safety rule.** No extracted value affects any score, alert, summary, sign-off, PDF or QR until a clinician confirms it. Extraction returns rows and review reasons only, and scoring reads confirmed rows only. Every read path that returns a result goes through one gate: before confirm, it answers 409 `EXTRACTION_NOT_CONFIRMED` (403 `NOT_AVAILABLE` on the unauthenticated QR paths).
+
+**Job states** (report jobs; `async_jobs.status`): `queued` → `extracting` → `awaiting_review` → `scoring` → `completed` | `failed`. `low_quality` applies to image jobs only. Each transition is a row-locked compare-and-set.
+
+**Review endpoints** (all under `/api/v1/jobs/{task_id}`; owner only, so other users' jobs, admins included, get 404; no token gets 401; errors are fixed strings):
+
+| Method | Path | Success | Error codes |
+| --- | --- | --- | --- |
+| `GET` | `/extraction` | 200 | 409 `NO_EXTRACTION` (legacy job) |
+| `GET` | `/pages/{n}.png` | 200 `image/png` | 404 `PAGE_NOT_FOUND`, `SOURCE_FILE_UNAVAILABLE` |
+| `PATCH` | `/extraction/rows/{row_id}` | 200 | 409 `EXTRACTION_NOT_READY`, `EXTRACTION_LOCKED`, `ROW_VERSION_CONFLICT`; 422 `INVALID_VALUE`, `INVALID_RANGE`, `NAME_REQUIRED`, `VALUE_REQUIRED`, `UNIT_REQUIRED`, `SPECIMEN_REQUIRED`, `INVALID_TRANSITION` |
+| `POST` | `/extraction/rows` | 201 | 409 `EXTRACTION_NOT_READY`, `EXTRACTION_LOCKED`; 422 as above |
+| `POST` | `/extraction/confirm` | 202 | 409 `JOB_NOT_AWAITING_REVIEW`, `REVIEW_CHANGED`, `REVIEW_INCOMPLETE`, `NOTHING_TO_CONFIRM`; 503 `SCORING_UNAVAILABLE` |
+| `POST` | `/extraction/reopen` | 200 | 409 `ALREADY_SIGNED_OFF`, `REOPEN_NOT_ALLOWED` |
+
+**Browser test.** The review flow has an end-to-end browser test (AC-1.8). Install the test-only dependencies (`pip install -r requirements-e2e.txt`, plus `reportlab==4.5.0` for the fixture PDFs, as CI does), start the dev stack with `scripts/dev_up.sh`, then run:
+
+```bash
+REQUIRE_E2E_UI=1 pytest tests/e2e_ui
+```
+
+The test drives the system Chrome (`E2E_CHROME_PATH`, else `google-chrome` on `PATH`); no `playwright install` step is needed. Without `REQUIRE_E2E_UI=1` the test skips when Chrome or the stack is missing; with it, the test fails instead.
+
+**Product limits (declared):**
+- Legacy reports (completed before the review flow, with no extraction record) are not shown as results. Their result, PDF, sign-off and QR answer 409 `LEGACY_UNCONFIRMED`, and history excludes them. Upload the file again to review it.
+- Admins cannot review other users' jobs (owner only).
+- A signed report cannot be amended: reopening it answers 409 `ALREADY_SIGNED_OFF`.
+
+---
+
 ## Known limitations
 
 - **Model weights and the knowledge base ship separately.** Without the

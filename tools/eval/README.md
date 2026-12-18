@@ -104,6 +104,31 @@ Adapters and scorers are reached only through the registries in `tools/eval/adap
 P2 T17 registered `extracted_rows` (the product's `extract_report`, rows 1:1) and `confirmed_v1` (the product's `rows.apply_row_edit` and `score_confirmed_rows`) and re-baselined with a DECISIONS line. GT, matching,
 metric definitions and targets stay untouched. Judge-side and GT-side modules must not import `app` or the adapters.
 
+## extracted_rows adapter and confirmed_v1 scorer (P2 T17, T20; plan 9)
+
+- `extracted_rows` (version 1, `adapters/extracted_rows.py`) calls the product's
+  `app.services.review.extract.extract_report(file, "lab", sex, age)`, the function the extraction task calls,
+  and maps each `RowData` one to one onto an `ExtractedRow` (flag = `prelim_flag`, review codes with their texts,
+  provenance and confidence). A photo job's rows take page 1. The hermetic environment, stubs and OCR cache are
+  v0's, imported unchanged from `pipeline_v0`.
+- `pre_review_headline` (used by M6 and M5-pre only) is the headline of `score_confirmed_rows` on the rows as
+  shown, computed inside the adapter. The product never computes it for the eval (S1).
+- `confirmed_v1` (version 1) scores the simulated clinician's rows: accepted rows as they are; edited rows through
+  `rows.apply_row_edit` (every value field, printed flag cleared); added rows through `rows.build_manual_row`. Then
+  `score_confirmed_rows(rows, sex, age)`, with no patient id and no history. Structured values are passed directly,
+  so a decimal-comma ground-truth text is never re-parsed. An identity test pins that it calls the product function.
+- The defaults changed at T17: `DEFAULT_ADAPTER = "extracted_rows"` and `DEFAULT_SCORER = "confirmed_v1"`.
+  `pipeline_v0` and `engine_floor_v0` stay registered for the config tests, but they cannot observe the P2 product.
+- **Honesty check** (plan 9.5), run before any baseline switch: against the committed P1 baseline, per test
+  rendering, job counts, GT denominators and `ext_rows` must be equal; the M1 numerator must not rise; the M2
+  numerator must not fall. A violation is a product defect: fix the product, never re-baseline it. The T17 check
+  passed, and the T20 change (NR-REASSEMBLED on OCR rows) passed the same check.
+- **Judge digest and ratchet.** The digest covers `geometry.py` and every `adapters/*.py`, so changing the adapter,
+  the scorer or the judge makes `make eval` exit 2 until `make eval-baseline` runs with a DECISIONS line. P2 judge
+  changes only tighten: unread-line coverage needs the same page and vertical overlap when both sides have geometry;
+  `M4_post` is ratcheted with the M4 target; M2 and M2_post have zero tolerance on every rendering. The digest at
+  T17 was `b238d8927b70...`, and T20 did not change it.
+
 ## Determinism
 
 Seeds are hashed per purpose (`config.seed_for`); iteration is sorted, rounding uses Decimal, and PDFs and JSON are
