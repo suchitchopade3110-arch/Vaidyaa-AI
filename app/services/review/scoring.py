@@ -68,7 +68,12 @@ def to_confirmed(row: Any) -> ConfirmedRow:
         review_status=str(getattr(row, "status", None) or getattr(row, "review_status", None) or "accepted"),
         origin=str(getattr(row, "origin", "text") or "text"), specimen=parsed.specimen,
         source_page=getattr(row, "source_page", None), source_bbox=list(bbox) if bbox else None,
-        source_text=getattr(row, "source_text", None), confidence=float(getattr(row, "confidence", 1.0) or 1.0))
+        source_text=getattr(row, "source_text", None), confidence=_confidence(getattr(row, "confidence", None)))
+
+
+def _confidence(value: Any) -> float:
+    """The row's reading confidence; only a missing value means 1.0 (a 0.0 read stays 0.0, FR-7.1)."""
+    return 1.0 if value is None else float(value)
 
 
 def accept_as_shown(rows: Sequence[Any]) -> List[ConfirmedRow]:
@@ -146,9 +151,22 @@ def score_confirmed_rows(rows: Sequence[Any], *, sex: Any = None, age: Any = Non
     try:
         return _score(_pl, ctx, rows, sex, age, patient_id, explanation_mode, unread_line_count, history_reader,
                       report_type, ocr_confidence, ocr_engine, list(warnings_in))
-    except Exception:
-        logger.error("[%s] confirmed-row scoring crashed: %s", ctx.job_id, traceback.format_exc())
+    except Exception as exc:
+        # class and code location only: an exception message can quote a value or a path (plan hard rule 7, S10)
+        logger.error("[%s] confirmed-row scoring crashed: %s at %s", ctx.job_id, type(exc).__name__,
+                     _code_location(exc))
         return ScoringOutput(response=_error(_pl, ctx), row_flags=["UNKNOWN"] * len(rows))
+
+
+def _code_location(exc: BaseException) -> str:
+    """``module:line`` of the innermost frame of ``exc`` (code, never data)."""
+    frames = traceback.extract_tb(exc.__traceback__)
+    if not frames:
+        return "?"
+    f = frames[-1]
+    path = f.filename.replace("\\", "/")
+    module = path.rsplit("/app/", 1)[-1] if "/app/" in path else path.rsplit("/", 1)[-1]
+    return f"{module}:{f.lineno}"
 
 
 def _score(_pl, ctx, rows, sex_in, age_in, patient_id, explanation_mode, unread_line_count, history_reader,

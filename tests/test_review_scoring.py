@@ -148,3 +148,33 @@ def test_empty_confirmed_set_is_insufficient_evidence_never_low_risk():
     out = score([])
     assert out.response.risk_label == "unknown" and out.response.risk_score is None
     assert "Insufficient evidence" in out.response.explanation
+
+
+def test_m3_scoring_crash_logs_no_exception_text(monkeypatch, caplog):
+    """T20 M3 (plan hard rule 7, S10). A crash inside scoring is logged by class and code location only: the
+    exception message (which can quote a value, a test name or a path) never reaches the log or the response."""
+    import logging
+
+    def boom(*a, **k):
+        raise ValueError("Serum Potassium 6.9 mmol/L unreadable in /srv/uploads/jane-doe.pdf")
+
+    monkeypatch.setattr(pipeline, "analyze_lab_rows", boom)
+    with caplog.at_level(logging.DEBUG):
+        out = score_confirmed_rows(crows(["Serum Potassium 6.9 mmol/L 3.5 - 5.1"]), sex="male", age=45, job_id="j-1")
+    assert out.response.status == "failed" and out.response.error == "The analysis failed."
+    logged = " ".join(r.getMessage() for r in caplog.records)
+    assert "ValueError" in logged and "j-1" in logged
+    for leak in ("6.9", "Potassium", "uploads", "jane", "unreadable"):
+        assert leak not in logged, leak
+
+
+def test_l1_zero_confidence_is_kept():
+    """T20 L1 (FR-7.1). A row read at confidence 0.0 must not be reported as 100 %; only a missing value is 1.0."""
+    from app.services.lab_engine.models import ParsedRow
+    from app.services.review.rows import RowData, serialize_parsed
+    from app.services.review.scoring import to_confirmed
+
+    payload = serialize_parsed(ParsedRow(name="Serum Potassium", value=4.2, unit="mmol/L", specimen="serum"))
+    assert to_confirmed(RowData(confidence=0.0, parsed_payload=payload)).confidence == 0.0
+    assert to_confirmed(RowData(confidence=0.62, parsed_payload=payload)).confidence == 0.62
+    assert to_confirmed(type("R", (), {"parsed_payload": payload})()).confidence == 1.0

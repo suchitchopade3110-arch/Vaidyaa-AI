@@ -262,7 +262,7 @@ def _run_ocr_safe(file_path: str):
         out, layout = run_ocr_with_layout(file_path)
         return out.model_copy(update={"layout": layout})   # layout feeds provenance (E7); text is run_ocr's
     except Exception as exc:
-        logger.warning("OCR unavailable for %s: %s", file_path, exc)
+        logger.warning("OCR unavailable: %s", type(exc).__name__)   # no path, no message (S10)
         return type("OcrFallback", (), {"raw_text": "", "confidence": 0.0, "pages": []})()
 
 
