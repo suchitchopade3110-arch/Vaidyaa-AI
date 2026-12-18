@@ -8,7 +8,7 @@ from datetime import timezone
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
-from app.core.ownership import record_job_ownership, require_job_owner
+from app.core.ownership import record_job_ownership, require_job_owner_for
 from app.db.session import get_db
 from app.models.async_job import AsyncJobRecord
 
@@ -107,7 +107,7 @@ async def submit_image_analysis(
 
 
 @router.get("/status/{task_id}", response_model=JobStatus)
-async def get_image_status(task_id: str, _owner: AsyncJobRecord = Depends(require_job_owner)):
+async def get_image_status(task_id: str, _owner: AsyncJobRecord = Depends(require_job_owner_for("image"))):
     """Poll image analysis task status."""
     request_id = str(uuid.uuid4())
     result = AsyncResult(task_id, app=celery_app)
@@ -137,7 +137,7 @@ async def get_image_status(task_id: str, _owner: AsyncJobRecord = Depends(requir
 
 
 @router.get("/{task_id}")
-async def get_image_combined(task_id: str, _owner: AsyncJobRecord = Depends(require_job_owner)):
+async def get_image_combined(task_id: str, _owner: AsyncJobRecord = Depends(require_job_owner_for("image"))):
     """Combined status and result endpoint for the frontend."""
     result = AsyncResult(task_id, app=celery_app)
     state = result.state
