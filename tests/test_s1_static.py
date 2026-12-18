@@ -107,13 +107,21 @@ def _references(path: Path, names: set[str]) -> set[str]:
     Celery task names). Definitions are not references. Names imported from ``app.image_pipeline`` modules are a
     different function of the same name (the segmentation runner) and are skipped."""
     tree = ast.parse(path.read_text())
+    in_image_pipeline = "image_pipeline" in path.parts
+
+    def image_import(node: ast.ImportFrom) -> bool:
+        # ``from .segmentor import run_pipeline`` inside app/image_pipeline is the segmentation runner too
+        return "image_pipeline" in (node.module or "") or (in_image_pipeline and node.level > 0)
+
     foreign = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and "image_pipeline" in (node.module or ""):
+        if isinstance(node, ast.ImportFrom) and image_import(node):
             foreign.update(a.asname or a.name for a in node.names)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and in_image_pipeline:
+            foreign.add(node.name)                       # the segmentation module calling its own run_pipeline
     found = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and "image_pipeline" not in (node.module or ""):
+        if isinstance(node, ast.ImportFrom) and not image_import(node):
             found.update(a.name for a in node.names if a.name in names)
         elif isinstance(node, ast.Name) and node.id in names and node.id not in foreign:
             found.add(node.id)
@@ -129,8 +137,12 @@ def test_s1_st_01_no_route_worker_or_service_calls_the_report_pipeline_compositi
     path that called it would score an extraction nobody reviewed."""
     names = {"run_report_pipeline", "run_pipeline"}
     app = ROOT / "app"
-    scanned = [p for sub in ("api", "routes", "workers", "services") for p in (app / sub).rglob("*.py")]
-    scanned.append(app / "main.py")
+    # every module of the product except the composition's own module (T20 L6: core, db, rag, ml, utils, schemas,
+    # models and image_pipeline were not scanned before)
+    scanned = [p for p in app.rglob("*.py") if p != app / "pipeline.py"]
+    for sub in ("api", "routes", "workers", "services", "core", "db", "rag", "ml", "utils"):
+        assert any(app / sub in p.parents for p in scanned), sub
+    assert app / "main.py" in scanned
     assert len(scanned) > 40, "the scan must see the whole app (a vacuous walk proves nothing)"
     offenders = {str(p.relative_to(ROOT)): sorted(_references(p, names)) for p in scanned if _references(p, names)}
     assert not offenders, offenders
@@ -143,6 +155,12 @@ def test_s1_st_01_the_scan_detects_a_reference_when_there_is_one(tmp_path):
     ok = tmp_path / "ok.py"
     ok.write_text("from app.image_pipeline.segmentor import run_pipeline\nrun_pipeline(1)\n")
     assert _references(ok, {"run_pipeline"}) == set()
+    seg = tmp_path / "image_pipeline" / "seg.py"
+    seg.parent.mkdir()
+    seg.write_text("from .segmentor import run_pipeline as r\ndef run_pipeline():\n    pass\nrun_pipeline()\n")
+    assert _references(seg, {"run_pipeline"}) == set()
+    seg.write_text("from app.pipeline import run_report_pipeline\n")          # still caught inside that package
+    assert _references(seg, {"run_report_pipeline"}) == {"run_report_pipeline"}
 
 
 def test_s1_st_02_score_confirmed_rows_is_called_only_by_the_scoring_task_and_the_composition():
