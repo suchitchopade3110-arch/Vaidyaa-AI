@@ -211,8 +211,71 @@ def test_l2_unlocated_row_on_an_ocr_page_is_ocr(tmp_path, monkeypatch):
     assert layout.physical[0].page == 1 and layout.physical[0].line is None          # precondition: no box
     ocr = type("Ocr", (), {"raw_text": text, "confidence": 0.9, "pages": [text], "layout": layout})()
     monkeypatch.setattr(pipeline, "_run_ocr_safe", lambda path: ocr)
-    monkeypatch.setattr(pipeline, "_parse_column_lab_report_safe", lambda path, kind: {})
     out = extract_report(text_pdf(tmp_path / "s.pdf", [text]), "lab", "male", 45)
     (row,) = [r for r in out.rows if r.kind == "row"]
     assert row.origin == "ocr" and row.confidence < 1.0 and row.source_bbox is None
     assert "NR-NOLOCATE" in row.review_codes and row.needs_review
+
+
+# ── P3 T06: the column reader is a cross-check, never the reader (plans/P3.md 4.3, EX-P3-01..05) ──────────────
+
+def _table_pdf(tmp_path, rows, name="t.pdf"):
+    from tests.p3_helpers import grid, write_pdf
+
+    hdr = ["Test Name", "Result", "Units", "Reference Range"]
+    return write_pdf(tmp_path / name, [grid([40, 305, 375, 445], [hdr, *rows], y0=100)])
+
+
+GOOD_ROWS = [["Hemoglobin", "14.2", "g/dL", "13.0-17.0"], ["Sodium", "139", "mmol/L", "135-145"],
+             ["Potassium", "4.2", "mmol/L", "3.5-5.1"]]
+
+
+def test_ex_p3_01_when_both_readings_agree_no_row_is_flagged_for_its_columns(tmp_path):
+    out = extract_report(_table_pdf(tmp_path, GOOD_ROWS), "lab", "male", 45)
+    rows = [r for r in out.rows if r.kind == "row"]
+    assert [r.name_raw for r in rows] == ["Hemoglobin", "Sodium", "Potassium"]
+    assert all(r.origin == "text" and "NR-COLUMN" not in r.review_codes for r in rows)
+
+
+def test_ex_p3_02_a_disagreeing_column_reading_flags_that_row_only_and_the_text_values_stay(tmp_path, monkeypatch):
+    from app.services import lab_report_column_parser as cp
+
+    real = cp.read_cells
+
+    def other_sodium(cells):
+        got = real(cells)
+        if got is not None and got.name == "Sodium":
+            got.value_text = "193"                       # the columns say 193 where the text path read 139
+        return got
+
+    monkeypatch.setattr(cp, "read_cells", other_sodium)
+    out = extract_report(_table_pdf(tmp_path, GOOD_ROWS), "lab", "male", 45)
+    by_name = {r.name_raw: r for r in out.rows if r.kind == "row"}
+    assert "NR-COLUMN" in by_name["Sodium"].review_codes and by_name["Sodium"].value_num == 139
+    assert by_name["Sodium"].origin == "text"             # the column reader never replaces the text reading
+    assert "NR-COLUMN" not in by_name["Hemoglobin"].review_codes and "NR-COLUMN" not in by_name["Potassium"].review_codes
+
+
+def test_ex_p3_03_a_column_row_replaces_an_unread_line_and_only_that(tmp_path):
+    rows = [*GOOD_ROWS, ["Zorbit Marker", "7", "", ""]]       # unknown test, no unit, no range: the text reader drops it
+    out = extract_report(_table_pdf(tmp_path, rows), "lab", "male", 45)
+    unread = [r for r in out.rows if r.kind == "unread_line"]
+    (zor,) = [r for r in out.rows if r.kind == "row" and "zorbit" in r.name_raw.lower()]
+    assert not unread and out.unread_count == 0
+    assert zor.origin == "column" and zor.value_num == 7 and "NR-COLUMN" in zor.review_codes
+    assert "NR-UNKNOWN-TEST" in zor.review_codes and zor.source_bbox is not None
+    assert all(r.origin == "text" for r in out.rows if r.kind == "row" and r is not zor)
+
+
+def test_ex_p3_04_a_column_reading_with_no_result_is_never_a_row(tmp_path):
+    from app.services.lab_report_column_parser import read_cells
+
+    assert read_cells({"name": "Hemoglobin: 9.2 g/dL (Ref", "value": "LOW", "unit": "", "range": ""}) is None
+    assert read_cells({"name": "Hemoglobin", "value": "", "unit": "g/dL", "range": "13.0-17.0"}) is None
+    got = read_cells({"name": "Hemoglobin", "value": "9.2", "unit": "g/dL", "range": "13.0-17.0"})
+    assert (got.name, got.value_text, got.unit, got.ref_raw) == ("Hemoglobin", "9.2", "g/dL", "13.0-17.0")
+
+
+def test_ex_p3_05_the_wholesale_column_path_is_gone():
+    assert not hasattr(pipeline, "_column_parser_output_usable")
+    assert not hasattr(pipeline, "_parse_column_lab_report_safe")

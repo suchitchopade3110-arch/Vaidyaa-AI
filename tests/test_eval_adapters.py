@@ -248,7 +248,7 @@ def _assert_fidelity(ext, path: str, sex, age, n_pages: int):
                 continue
             assert row.flag != ("POSITIVE" if cls_ == "NEGATIVE" else "NEGATIVE")
         else:
-            assert row.origin == "text"  # native text layer kept on every page
+            assert row.origin in ("text", "column")  # native text layer kept on every page; a column row stands in for an unread one (P3 T06)
             assert row.source_page in range(1, n_pages + 1)
     return res
 
@@ -265,7 +265,7 @@ def test_ha02_fidelity_with_run_report_pipeline(ext, no_ocr_boxes, tmp_path, fam
     res = _assert_fidelity(ext, path, pt.input_sex, pt.input_age, rep.n_pages)
     if family == "G08" and index == 1:  # blood + urine routine: the legacy urine rows are appended (merged branch)
         origins = {r.origin for r in res.extracted}
-        assert origins == {"text", "legacy_urine"}
+        assert origins <= {"text", "column", "legacy_urine"} and {"text", "legacy_urine"} <= origins
 
 
 GOLDEN = REPO / "tests" / "fixtures" / "eval_golden"

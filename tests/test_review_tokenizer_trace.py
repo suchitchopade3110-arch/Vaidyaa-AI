@@ -181,6 +181,9 @@ def test_tk04_column_parser_rows_carry_page_and_bbox_inside_the_page(tmp_path):
     path = tmp_path / "cols.pdf"
     c = canvas.Canvas(str(path), pagesize=(1000, 800))
     c.setFont("Helvetica", 10)
+    # P3: the column reader works from a detected header (its bands), no longer from fixed x bands
+    for x, title in ((50, "Test Name"), (320, "Result"), (490, "Units"), (590, "Reference Range")):
+        c.drawString(x, 740, title)
     for k, (test, res, unit, ref) in enumerate([("Haemoglobin", "14.2", "g/dL", "13.0-17.0"),
                                                 ("Serum Potassium", "4.2", "mmol/L", "3.5-5.1")]):
         y = 700 - 30 * k

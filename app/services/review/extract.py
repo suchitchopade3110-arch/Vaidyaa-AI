@@ -78,14 +78,17 @@ def _effective_range(p: ParsedRow, sex: Optional[str]) -> tuple[Optional[float],
 
 def _build_row(scored: ScoredRow, *, origin: str, line_ids: tuple[int, ...], geometry: RowGeometry,
                source_text: Optional[str], located: bool, sex: Optional[str], all_warnings: list[str],
-               confidence_override: Optional[float] = None) -> RowData:
+               confidence_override: Optional[float] = None, column_agrees: Optional[bool] = None,
+               column_doubt: bool = False, ocr_page: bool = False) -> RowData:
     p = scored.parsed
     lo, hi = _effective_range(p, sex)
-    ocr_conf = geometry.confidence if origin in ("ocr", "legacy_urine") else None
+    # a column-read row on an OCR page keeps the OCR reading confidence (it is not more certain than the OCR)
+    ocr_conf = geometry.confidence if (origin in ("ocr", "legacy_urine") or (origin == "column" and ocr_page)) else None
     conf = (confidence_override if confidence_override is not None
             else compute_confidence(origin, line_count=max(1, len(line_ids)), min_token_conf=ocr_conf))
     ctx = RowContext(origin=origin, ocr_min_conf=ocr_conf, line_count=max(1, len(line_ids)), located=located,
-                     warnings=tuple(_attributed(all_warnings, scored.display_name)))
+                     warnings=tuple(_attributed(all_warnings, scored.display_name)),
+                     column_agrees=column_agrees, column_doubt=column_doubt)
     verdict = review_verdict(scored, ctx)
     return RowData(
         kind="row", name_raw=p.name, analyte_key=scored.analyte_key, value_raw=value_raw_from_parsed(p),
@@ -191,31 +194,29 @@ def _extract(file_path: str, report_type: str, sex_in: Any, age_in: Any, file_ki
                            ocr_confidence=getattr(ocr, "confidence", None))
 
     # --- parse: the traced text reader with the table model (visual lines, P3 section 4.2) ----------------------
-    traced_rows: list[TracedRow] = []
-    column_geo: dict[int, tuple[Optional[int], Any]] = {}
-    unread: list[UnreadLine] = []
-    unread_count = 0
-    parse_warnings: list[str] = []
-    structured = False
     traced = parse_report_text_traced(raw_text, layout=layout if file_kind != "csv" else None)
-    column: dict[str, Any] = {}
-    if not traced.rows and file_kind == "pdf":
-        # T05 interim: the column parser is consulted only when the text path read nothing (T06 turns it into a
-        # cross-check and removes this fallback)
-        column = _pl._parse_column_lab_report_safe(file_path, report_type)
-    if column.get("lab_values"):
-        from app.services.lab_report_column_parser import column_rows_to_parsed_located
+    traced_rows = traced.rows
+    parsed_rows = [t.row for t in traced_rows]
+    unread, unread_count, parse_warnings = list(traced.unread), traced.unread_count, list(traced.warnings)
+    structured = traced.structured
+    # the column reader is a cross-check; for one unread table row it may stand in (origin column, NR-COLUMN)
+    from app.services.review import crosscheck
 
-        parsed_rows = []
-        for p, page, bbox in column_rows_to_parsed_located(column["lab_values"]):
-            parsed_rows.append(p)
-            column_geo[id(p)] = (page, bbox)
-    else:
-        traced_rows = traced.rows
-        parsed_rows = [t.row for t in traced_rows]
-        unread, unread_count, parse_warnings = traced.unread, traced.unread_count, list(traced.warnings)
-        structured = traced.structured
+    column_ids: dict[int, tuple[int, ...]] = {}
+    for u in list(unread):
+        facts = getattr(u, "facts", None)
+        if facts is None or file_kind == "csv":
+            continue
+        cp = crosscheck.column_parsed(facts.cells)
+        if cp is None:
+            continue
+        unread.remove(u)
+        unread_count -= u.count
+        parsed_rows.append(cp)
+        column_ids[id(cp)] = u.line_ids
+    facts_by_row = {id(t.row): t.facts for t in traced_rows}
     ids_by_row = {id(t.row): t.line_ids for t in traced_rows}
+    ids_by_row.update(column_ids)
     csv_lines = _csv_lines(file_path) if file_kind == "csv" else []
     text_lines = stripped_lines(raw_text) if file_kind == "csv" else []
 
@@ -228,25 +229,27 @@ def _extract(file_path: str, report_type: str, sex_in: Any, age_in: Any, file_ki
     items: list[tuple[float, RowData]] = []
     for scored in analysis.rows:
         p = scored.parsed
-        if id(p) in column_geo:
-            page, bbox = column_geo[id(p)]
-            geometry = RowGeometry(page, tuple(bbox) if bbox else None, p.line, None)
-            row = _build_row(scored, origin="column", line_ids=(), geometry=geometry, source_text=p.line,
-                             located=bbox is not None, sex=analysis.sex_used, all_warnings=analysis.warnings)
-            key = float(page or 0) * 1e6 + (bbox[1] if bbox else 0.0)
+        ids = ids_by_row.get(id(p), ())
+        from_column = id(p) in column_ids
+        facts = facts_by_row.get(id(p))
+        agree = None if from_column or facts is None else crosscheck.check_row(p, facts)
+        doubt = bool(getattr(facts, "column_doubt", False))
+        if file_kind == "csv":
+            geometry = RowGeometry(None, None, "", None)
+            src = _csv_source(ids, csv_lines, text_lines, structured)
+            origin, located, origin_is_ocr = "csv", True, False
         else:
-            ids = ids_by_row.get(id(p), ())
-            if file_kind == "csv":
-                geometry = RowGeometry(None, None, "", None)
-                src = _csv_source(ids, csv_lines, text_lines, structured)
-                origin, located = "csv", True
-            else:
-                geometry = layout.locate(ids)
-                src = geometry.source_text or p.line or None
-                origin, located = _row_origin(file_kind, layout, geometry, ids), geometry.bbox is not None
-            row = _build_row(scored, origin=origin, line_ids=ids if file_kind != "csv" else (), geometry=geometry,
-                             source_text=src, located=located, sex=analysis.sex_used, all_warnings=analysis.warnings)
-            key = float(min(ids)) if ids else 1e9
+            geometry = layout.locate(ids)
+            src = geometry.source_text or p.line or None
+            base_origin = _row_origin(file_kind, layout, geometry, ids)
+            origin = "column" if from_column else base_origin
+            origin_is_ocr = base_origin == "ocr"
+            located = geometry.bbox is not None
+        row = _build_row(scored, origin=origin, line_ids=ids if file_kind != "csv" else (), geometry=geometry,
+                         source_text=src, located=located, sex=analysis.sex_used, all_warnings=analysis.warnings,
+                         column_agrees=agree, column_doubt=doubt,
+                         ocr_page=origin_is_ocr)
+        key = float(min(ids)) if ids else 1e9
         items.append((key, row))
 
     for u in unread:

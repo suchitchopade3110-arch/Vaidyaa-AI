@@ -335,3 +335,17 @@ def test_rr34_extracted_two_value_line_carries_looks_critical(monkeypatch, tmp_p
     assert k.prelim_flag == "UNKNOWN" and k.review_codes[:2] == ["NR-CRITICAL", "NR-MULTI"]
     assert k.review_reason.startswith(LOOKS_CRITICAL)
     assert by["Serum Sodium"].review_codes == []
+
+
+# ── P3 T06: NR-COLUMN is a disagreement, a doubt or a column-read row, never a layout (plans/P3.md 6.3) ─────────
+
+def test_rr_p3_01_nr_column_fires_only_on_disagreement_doubt_or_a_column_row():
+    _, r, _ = one("Serum Potassium 4.2 mmol/L 3.5 - 5.1")
+    assert "NR-COLUMN" not in review_verdict(r, RowContext()).codes                       # no column reading made
+    assert "NR-COLUMN" not in review_verdict(r, RowContext(column_agrees=True)).codes     # the two readings agree
+    for ctx in (RowContext(column_agrees=False), RowContext(column_doubt=True), RowContext(origin="column")):
+        got = review_verdict(r, ctx)
+        assert "NR-COLUMN" in got.codes and got.needs_review, ctx
+    # FR-2.1: a disagreement says so in plain words, a column-read row says it was read from columns
+    assert "read differently" in dict(zip(review_verdict(r, RowContext(column_agrees=False)).codes,
+                                          review_verdict(r, RowContext(column_agrees=False)).reasons))["NR-COLUMN"]

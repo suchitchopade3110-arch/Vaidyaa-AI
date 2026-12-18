@@ -119,6 +119,7 @@ class RowFacts:
     continuations: list[str] = field(default_factory=list)   # method | range_option | range_text | name
     visual_lines: int = 1
     panel: int = 0
+    cells: dict = field(default_factory=dict)   # role texts of the row: name, value, unit, range, flag, hint
 
 
 @dataclass
@@ -457,6 +458,12 @@ def plan(texts: Sequence[str], lines: Sequence[Optional[Line]]) -> list[Item]:
             header="fuzzy" if pd.header.fuzzy else "exact", value_choice=pd.how, column_doubt=pd.doubt,
             continuations=list(pd.cont), visual_lines=len(pd.ids),
             panel=pd.panel)
+        chosen_txt = "" if pd.how == "unresolved" or pd.chosen is None else pd.value_cells.get(pd.chosen, "")
+        facts.cells = {
+            "name": " ".join([pd.name] + pd.name_extra).strip(), "value": chosen_txt,
+            "unit": (lambda u: "sec" if u.lower() == "s" else u)(" ".join(pd.other.get(UNIT, [])).strip()) or (pd.unit_hint or ""),
+            "range": " ".join([*pd.other.get(RANGE, []), *pd.range_extra]).strip(),
+            "flag": " ".join(pd.other.get(FLAG, [])).strip()}
         if pd.unread:
             emit("unread", pd.raw or pd.name, tuple(pd.ids), pd.anchor.id, pd.panel, facts=facts)
             return
@@ -468,6 +475,8 @@ def plan(texts: Sequence[str], lines: Sequence[Optional[Line]]) -> list[Item]:
             parts.append(pd.value_cells.get(pd.chosen, ""))
         parts += pd.other.get(FLAG, [])
         unit_txt = " ".join(pd.other.get(UNIT, [])).strip()
+        if unit_txt.lower() == "s":
+            unit_txt = "sec"                    # a bare "s" in a unit column is seconds (PT, aPTT)
         if unit_txt:
             parts.append(unit_txt)
         elif pd.unit_hint and not re.search(r"[A-Za-z%µμ/]", " ".join(parts[1:]).replace("e", "")):

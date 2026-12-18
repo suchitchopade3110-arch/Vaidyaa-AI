@@ -87,6 +87,8 @@ class RowContext:
     line_count: int = 1                        # physical lines the row was built from
     located: bool = True                       # source_bbox found
     warnings: Sequence[str] = field(default_factory=tuple)   # engine warnings attributed to this row
+    column_agrees: Optional[bool] = None       # cross-check with the column reading: True / False / None (none made)
+    column_doubt: bool = False                 # a cell straddled two columns
 
 
 @dataclass
@@ -225,6 +227,8 @@ def review_verdict(r: ScoredRow, ctx: Optional[RowContext] = None) -> ReviewVerd
 
     if ctx.origin == "column":
         found["NR-COLUMN"] = "Read from table columns — check the row"
+    elif ctx.column_agrees is False or ctx.column_doubt:
+        found["NR-COLUMN"] = "Table columns read differently — check the row"
     if ctx.line_count >= 2:
         # any origin (FR-1.3): an OCR row is rebuilt from separate line groups exactly as a native one is from cells
         found["NR-REASSEMBLED"] = "Rebuilt from separate cells — check the values belong together"
@@ -257,7 +261,7 @@ def compute_confidence(origin: str, *, line_count: int = 1, min_token_conf: Opti
     if origin in ("csv", "manual"):
         return 1.0
     if origin == "column":
-        return 0.85
+        return 0.85 if min_token_conf is None else float(min_token_conf)
     if origin in ("ocr", "legacy_urine"):
         return float(min_token_conf) if min_token_conf is not None else 0.5
     return 1.0 if line_count < 2 else 0.85

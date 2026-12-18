@@ -284,30 +284,20 @@ def test_text_pdf_in_ref_bracket_layout_is_not_reported_normal(tmp_path, monkeyp
     assert len(result.anomalies) == 4
 
 
-def test_column_parser_output_without_numeric_results_is_rejected(monkeypatch, tmp_path):
-    import app.pipeline as pipeline
-    import app.services.lab_report_column_parser as column_parser
+def test_column_reading_without_a_numeric_or_known_result_is_never_a_row():
+    """The fixed-band column parser used to replace the whole text reading when its output looked like a table; on
+    "Hemoglobin: 9.2 g/dL (Ref: 13-17.5) LOW" it emitted whole lines as test names with no numeric result and every
+    value then scored NORMAL. P3: the column reader is only a cross-check (it may stand in for one unread line), and
+    a reading whose result cell is neither a number nor a known result word is never a row."""
+    from app.services.lab_report_column_parser import read_cells
 
-    junk = {"panel_type": "general", "lab_values": [
-        {"test": "Hemoglobin: 9.2 g/dL (Ref", "result": "LOW", "unit": "", "reference": "--"},
-        {"test": "Platelets: 95 x10^3/uL (R", "result": "CRITICAL", "unit": "", "reference": "--"},
-    ]}
-    monkeypatch.setattr(column_parser, "parse_lab_report_for_pipeline", lambda path: junk)
-    pdf = tmp_path / "x.pdf"
-    pdf.write_bytes(b"%PDF-1.4")
-    assert pipeline._parse_column_lab_report_safe(str(pdf), "lab") == {}
-
-    # rows with a number but no unit and no range are not accepted either (gate: >=60% with a range or unit)
-    bare = {"panel_type": "cbc", "lab_values": [{"test": "Hemoglobin", "result": "9.2"}, {"test": "WBC", "result": "7.1"}]}
-    monkeypatch.setattr(column_parser, "parse_lab_report_for_pipeline", lambda path: bare)
-    assert pipeline._parse_column_lab_report_safe(str(pdf), "lab") == {}
-
-    good = {"panel_type": "cbc", "lab_values": [
-        {"test": "Hemoglobin", "result": "9.2", "unit": "g/dL", "ref_raw": "13.0-17.5", "ref_low": 13.0, "ref_high": 17.5},
-        {"test": "WBC", "result": "7.1", "unit": "cells/cumm", "ref_raw": "4000-11000", "ref_low": 4000.0, "ref_high": 11000.0},
-    ]}
-    monkeypatch.setattr(column_parser, "parse_lab_report_for_pipeline", lambda path: good)
-    assert pipeline._parse_column_lab_report_safe(str(pdf), "lab") == good
+    assert read_cells({"name": "Hemoglobin: 9.2 g/dL (Ref", "value": "LOW", "unit": "", "range": ""}) is None
+    assert read_cells({"name": "Platelets: 95 x10^3/uL (R", "value": "CRITICAL", "unit": "", "range": ""}) is None
+    assert read_cells({"name": "Hemoglobin", "value": "", "unit": "g/dL", "range": "13.0-17.5"}) is None
+    good = read_cells({"name": "Hemoglobin", "value": "9.2", "unit": "g/dL", "range": "13.0-17.5"})
+    assert good is not None and good.value_text == "9.2"
+    reactive = read_cells({"name": "HBsAg", "value": "Reactive", "unit": "", "range": ""})
+    assert reactive is not None and reactive.value_text == "Reactive"
 
 
 # ── Chest X-ray classifier: no double sigmoid ────────────────────────────────

@@ -1289,6 +1289,7 @@ class UnreadLine:
     line_ids: Tuple[int, ...]
     text: str                          # the logical line that held result-like parts that could not be read
     count: int                         # how many such parts
+    facts: Optional[object] = None     # table.RowFacts of the table row that could not be read (P3)
 
 
 @dataclass
@@ -1377,7 +1378,7 @@ def parse_lab_text_traced(text: str, decimal_comma: bool = False, layout: object
         res = _parse_internal(ln, ctx)
         if res.unread:
             out.unread_count += res.unread
-            out.unread.append(UnreadLine(ids, ln, res.unread))
+            out.unread.append(UnreadLine(ids, ln, res.unread, facts))
         if res.rows:
             trs = [TracedRow(r, ids, facts) for r in res.rows]
             out.rows.extend(trs)

@@ -304,60 +304,6 @@ def _extract_lab_values_safe(raw_text: str, ner_result: Any, report_type: str) -
         return values
 
 
-_COLUMN_PARSER_MIN_FRACTION = 0.6
-
-
-def _column_parser_output_usable(parsed: Dict[str, Any]) -> bool:
-    """Accept the x-band column parser's rows only when they look like a real
-    table: >= 60% carry a numeric result AND >= 60% carry a printed range or a
-    recognisable unit. On other layouts ("Hemoglobin: 9.2 g/dL (Ref: 13-17.5)
-    LOW") it emits whole lines as test names with no numeric result and, when
-    accepted, those rows replaced real extraction and every value scored
-    NORMAL."""
-    from app.services.lab_report_column_parser import column_rows_to_parsed
-
-    rows = column_rows_to_parsed(parsed.get("lab_values") or [])
-    if not rows:
-        return False
-    numeric = sum(1 for r in rows if r.value is not None)
-    structured = sum(
-        1
-        for r in rows
-        if r.ref_low is not None or r.ref_high is not None or r.sex_ranges or (r.unit and is_unit_token(r.unit))
-    )
-    return (
-        numeric >= _COLUMN_PARSER_MIN_FRACTION * len(rows)
-        and structured >= _COLUMN_PARSER_MIN_FRACTION * len(rows)
-    )
-
-
-def _parse_column_lab_report_safe(file_path: str, report_type: str) -> Dict[str, Any]:
-    if report_type != "lab" or Path(file_path).suffix.lower() != ".pdf":
-        return {}
-    try:
-        from app.services.lab_report_column_parser import parse_lab_report_for_pipeline
-
-        parsed = parse_lab_report_for_pipeline(file_path)
-        rows = parsed.get("lab_values") or []
-        if rows and not _column_parser_output_usable(parsed):
-            logger.info(
-                "Column-aware lab parser output rejected (%s rows; too few numeric results or ranges/units); "
-                "using text extraction",
-                len(rows),
-            )
-            return {}
-        if rows:
-            logger.info(
-                "Column-aware lab parser extracted %s rows; panel=%s",
-                len(rows),
-                parsed.get("panel_type"),
-            )
-            return parsed
-    except Exception as exc:
-        logger.warning("Column-aware lab parser skipped: %s", exc)
-    return {}
-
-
 def _run_segmentation_safe(image_array: Any, ctx: PipelineContext):
     try:
         from app.services.segmentation.pipeline_runner import pipeline as run_segmentation
@@ -761,16 +707,6 @@ def _ensemble_rows(lab_rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         and row.get("ref_low") is not None
         and row.get("ref_high") is not None
     ]
-
-
-def _lab_rows_from_report(raw_text: str, parsed_lab_report: Dict[str, Any]) -> tuple[List[ParsedRow], int, List[str]]:
-    """(rows, unread numeric lines, warnings) from the column parser (when it
-    produced a usable table) or from the report text/structured CSV."""
-    if parsed_lab_report.get("lab_values"):
-        from app.services.lab_report_column_parser import column_rows_to_parsed
-
-        return column_rows_to_parsed(parsed_lab_report["lab_values"]), 0, []
-    return parse_report_text(raw_text)
 
 
 def _engine_anomalies_to_rows(anomalies: Dict[str, Any]) -> List[Dict[str, Any]]:
