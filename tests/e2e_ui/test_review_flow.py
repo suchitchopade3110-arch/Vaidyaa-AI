@@ -451,6 +451,50 @@ def test_ui_06_accessibility_at_360px(open_ui, stack_api):
     ui.assert_clean()
 
 
+# ── UI-07: an Accept the server refuses opens the form with the server's message (P2 review F5) ────────────────────
+
+# A leucocyte count printed as -7.2 is not possible (NR-INVALID) but carries no NR-UNIT code, so the screen's mirror of
+# the acceptance rules lets Accept through; the server refuses it because a number of an analyte that has a unit needs
+# one (422 UNIT_REQUIRED, T20 H2). Haemoglobin 14.2 g/dL (13.0-17.0) is normal and certain.
+F5_REPORT = ["HAEMATOLOGY", "Haemoglobin 14.2 g/dL 13.0 - 17.0", "Total Leucocyte Count -7.2 4.0 - 11.0"]
+
+
+def test_ui_07_server_refused_accept_opens_the_form_with_the_server_message(open_ui, stack_api):
+    expect = _expect()
+    user = stack_api.new_user("e2erefuse")
+    job = stack_api.upload_pdf(user["token"], lab_pdf(F5_REPORT), sex="male", age=45)
+    stack_api.wait_status(user["token"], job, {"awaiting_review"}, EXTRACT_TIMEOUT_S)
+    tlc_api = next(r for r in stack_api.extraction(user["token"], job)["rows"] if r["name_raw"] == "Total Leucocyte Count")
+    assert tlc_api["needs_review"] and "NR-UNIT" not in tlc_api["review_codes"], tlc_api["review_codes"]
+
+    ui = open_ui(1280, 900)
+    page = ui.page
+    login_ui(page, user["username"], user["password"])
+    page.get_by_test_id(f"review-job-{job}").click()
+    expect(page.get_by_test_id("review-counter")).to_contain_text("1 of 2 need review")
+    tlc = review_row(page, "Total Leucocyte Count")
+    with page.expect_response(lambda r: r.request.method == "PATCH" and "/extraction/rows/" in r.url) as refused:
+        tlc.get_by_role("button", name="Accept Total Leucocyte Count").click()
+    assert refused.value.status == 422, refused.value.status
+    error = refused.value.json()["error"]
+    assert error["code"] == "UNIT_REQUIRED"
+
+    # the form opens on the Unit field, focused, marked invalid, with the server's own words under it
+    unit = page.get_by_test_id("row-edit-unit")
+    expect(unit).to_be_visible()
+    expect(unit).to_be_focused()
+    expect(unit).to_have_attribute("aria-invalid", "true")
+    described = unit.get_attribute("aria-describedby")
+    assert described, "the unit field is not described by its error"
+    expect(page.locator(f"#{described.split()[0]}")).to_have_text(error["message"])
+    expect(tlc.locator(".rv-c-status")).to_contain_text("Needs review")      # nothing was accepted
+    expect(page.get_by_test_id("review-counter")).to_contain_text("1 of 2 need review")
+    page.keyboard.press("Escape")
+    expect(unit).to_have_count(0)
+    expect(tlc).to_be_focused()
+    ui.assert_clean()
+
+
 # ── UI-08: the patient-facing QR preview page shows report text as text (P2 review F1) ─────────────────────────────
 
 

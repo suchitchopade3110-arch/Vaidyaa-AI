@@ -153,6 +153,56 @@ def test_ui_st_08_dashboard_review_queue():
     assert "Awaiting review: {queueTotal}" in src
 
 
+def test_ui_st_09_a_refused_row_action_shows_the_servers_field_message():
+    """P2 review F5: a 422 whose code maps to a form field (UNIT_REQUIRED for a TLC whose unit the extractor did not
+    flag) came back as ``{fieldErrors}``, which the row actions ignored, so Accept failed silently. Every status action
+    now hands its refusal to ``showRefusal``, which opens the form on that field with the server's message (the T18
+    "Accept opens the form with the server message" behaviour) and keeps focus there."""
+    src = _read("review-screen.jsx")
+    on_action = _block(src, "const onAction = async (action, row) => {")
+    # each of the three PATCH status actions (accept, delete/dismiss, restore/unaccept) surfaces its refusal
+    assert on_action.count("await patchRow(row, { status:") == 3
+    assert on_action.count("else formOpened = showRefusal(row, out);") == 3
+    # the row's re-focus after an action must not pull focus out of the form that was just opened
+    assert "!['edit', 'convert'].includes(action) && !formOpened" in on_action
+    show = _block(src, "const showRefusal = (row, out) => {")
+    assert "openEditor(view.editor, row, view.errors)" in show and "setRowMessage(row.row_id, view.message)" in show
+    # a 422 with a mapped code is what handleWriteError turns into fieldErrors (the input of refusedActionView)
+    handler = _block(src, "const handleWriteError = async (r, rowId) => {")
+    assert "if (field) return { fieldErrors: { [field]: r.message } };" in handler
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_ui_st_10_refused_action_view_behaves():
+    src = _read("review-screen.jsx")
+    code = "\n".join([
+        _block(src, "function refusedActionView("),
+        """
+        const msg = 'Enter the unit for this result.';
+        const pending = { row_id: 'r1', kind: 'row', status: 'pending' };
+        const out = {
+          ok: refusedActionView(pending, { ok: true, body: {} }),
+          formError: refusedActionView(pending, { formError: 'Row changed elsewhere.' }),
+          empty: refusedActionView(pending, { fieldErrors: {} }),
+          pending: refusedActionView(pending, { fieldErrors: { unit_raw: msg } }),
+          accepted: refusedActionView({ ...pending, status: 'accepted' }, { fieldErrors: { unit_raw: msg } }),
+          unread: refusedActionView({ ...pending, kind: 'unread_line' }, { fieldErrors: { specimen: 'Choose one.' } }),
+          deleted: refusedActionView({ ...pending, status: 'deleted' }, { fieldErrors: { unit_raw: msg } }),
+        };
+        process.stdout.write(JSON.stringify(out));
+        """,
+    ])
+    out = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True, timeout=30).stdout)
+    msg = "Enter the unit for this result."
+    assert out == {
+        "ok": None, "formError": None, "empty": None,
+        "pending": {"editor": "edit", "errors": {"unit_raw": msg}},
+        "accepted": {"editor": "edit", "errors": {"unit_raw": msg}},
+        "unread": {"editor": "convert", "errors": {"specimen": "Choose one."}},
+        "deleted": {"message": msg},
+    }
+
+
 # ── the patient-facing QR preview page (P2 review F1: markup sinks beyond the PDF) ──────────────────────────────
 
 PREVIEW_SAFE_INTERPOLATIONS = {

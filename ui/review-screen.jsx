@@ -58,6 +58,17 @@ function acceptanceProblem(row) {
   return null;
 }
 
+// A row action (Accept, Delete, Restore, Undo accept) that the server refused with a field error, i.e. a 422 whose
+// code maps to a form field. The mirror above cannot know every server rule (a unit is required for ANY number of an
+// analyte that has a unit, also when the extractor did not flag the unit), so the server's own message must still be
+// shown: open the form on that field with it, as Accept does for the mirrored rules (P2 review F5). A deleted row
+// cannot be edited, so its message goes next to the row. Every other refusal already shows its message.
+function refusedActionView(row, out) {
+  if (!out || out.ok || !out.fieldErrors || !Object.keys(out.fieldErrors).length) return null;
+  if (row.status === 'deleted') return { message: Object.values(out.fieldErrors).join(' ') };
+  return { editor: row.kind === 'unread_line' ? 'convert' : 'edit', errors: out.fieldErrors };
+}
+
 const KEYS_HELP = 'Keyboard: ↑ and ↓ move between rows, Enter accepts the row (or converts an unread line), E edits it, Esc closes the form.';
 const ADD_BUTTON_ID = 'review-add-row-button';
 
@@ -812,10 +823,23 @@ function ReviewScreen({ jobId, onConfirmed, onCancel }) {
 
   const announce = (text) => { setLiveText(''); setTimeout(() => setLiveText(text), 30); };
 
+  // Show a refused row action's field error (refusedActionView); true when the form was opened (it takes focus).
+  const showRefusal = (row, out) => {
+    const view = refusedActionView(row, out);
+    if (!view) return false;
+    if (view.editor) {
+      openEditor(view.editor, row, view.errors);
+      return true;
+    }
+    setRowMessage(row.row_id, view.message);
+    return false;
+  };
+
   const onAction = async (action, row) => {
     if (locked || busyRow) return;
     setRowMessage(row.row_id, '');
     setSelectedId(row.row_id);
+    let formOpened = false;
     if (action === 'accept') {
       const problem = acceptanceProblem(row);
       if (problem) {
@@ -824,6 +848,7 @@ function ReviewScreen({ jobId, onConfirmed, onCancel }) {
       }
       const out = await patchRow(row, { status: 'accepted' });
       if (out.ok) announce(`${rowLabel(row)} accepted.`);
+      else formOpened = showRefusal(row, out);
     } else if (action === 'edit') {
       openEditor('edit', row);
     } else if (action === 'convert') {
@@ -832,13 +857,15 @@ function ReviewScreen({ jobId, onConfirmed, onCancel }) {
       if (editor && editor.rowId === row.row_id) setEditor(null);
       const out = await patchRow(row, { status: 'deleted' });
       if (out.ok) announce(`${rowLabel(row)} ${action === 'dismiss' ? 'dismissed' : 'deleted'}. Restore is available.`);
+      else formOpened = showRefusal(row, out);
     } else if (action === 'restore' || action === 'unaccept') {
       const out = await patchRow(row, { status: 'pending' });
       if (out.ok) announce(`${rowLabel(row)} ${action === 'restore' ? 'restored' : 'is no longer accepted'}.`);
+      else formOpened = showRefusal(row, out);
     }
-    // After a status change keep keyboard focus on that row (its buttons were replaced). Edit/Convert open the
-    // form, which takes focus itself.
-    if (!['edit', 'convert'].includes(action)) {
+    // After a status change keep keyboard focus on that row (its buttons were replaced). Edit/Convert and a refused
+    // action's form take focus themselves.
+    if (!['edit', 'convert'].includes(action) && !formOpened) {
       setTimeout(() => {
         const el = rowRefs.current[row.row_id];
         if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
