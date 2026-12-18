@@ -7,9 +7,7 @@ whose ``Flow`` driver and fixtures it reuses. All data is fictional.
 """
 from __future__ import annotations
 
-import threading
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -159,37 +157,46 @@ def test_f4_cancel_then_confirm_is_refused_and_confirm_then_cancel_leaves_nothin
 
 
 def test_f4_concurrent_cancel_and_confirm_always_end_consistent(flow, revoked):
-    """Cancel and confirm race on the job row lock. Whichever wins, the end state is one of two: ``failed`` with
-    no result and no stamp (cancel won, or cancel ran during scoring), or ``completed`` with a result that was
-    scored from a confirmed extraction (confirm and the whole scoring finished first; cancel then did nothing)."""
+    """Cancel and confirm race on the job row lock, each in its own session and transaction. Whichever wins, the
+    end is the same: ``failed``, no result, no confirmation stamp. If confirm won, cancel left ``scoring``; if
+    cancel won, confirm was refused as not awaiting review."""
+    import asyncio
+
+    from app.db.session import AsyncSessionLocal
+    from app.services.review import store
+
     a = flow.user()
-    for _ in range(4):
+    outcomes = set()
+    for _ in range(6):
         job = _in_state(flow, a, "awaiting_review")
         rev = flow.revision(job)
-        barrier = threading.Barrier(2)
 
-        def do_confirm():
-            barrier.wait()
-            return flow.confirm_api(job, a, revision=rev)
+        async def confirm():
+            async with AsyncSessionLocal() as db:
+                try:
+                    await store.confirm_extraction(db, job, a, rev)
+                    await db.commit()
+                    return "confirmed"
+                except store.ReviewError as exc:
+                    await db.rollback()
+                    return exc.code
 
-        def do_cancel():
-            barrier.wait()
-            return _cancel(flow, job, a)
+        async def cancel():
+            async with AsyncSessionLocal() as db:
+                previous = await store.cancel_report_job(db, job, a)
+                await db.commit()
+                return previous
 
-        with ThreadPoolExecutor(2) as pool:
-            c1, c2 = pool.submit(do_confirm), pool.submit(do_cancel)
-            confirm, cancel = c1.result(), c2.result()
-        assert cancel.status_code == 200 and confirm.status_code in (202, 409), (confirm.text, cancel.text)
-        final = flow.status(job)
-        assert final in ("failed", "completed")
-        if final == "completed":                                        # confirm + scoring won before the cancel
-            assert confirm.status_code == 202 and cancel.json()["cancelled"] is False
-            assert len(flow.reports(job)) == 1
-        else:
-            assert cancel.json()["cancelled"] is True and flow.reports(job) == []
-            stamp = flow.sql("SELECT confirmed_at FROM report_extractions WHERE job_id = :j", j=job)[0]
-            assert stamp["confirmed_at"] is None
-            assert flow.reopen_api(job, a).status_code == 409           # a cancelled job is never reopened
+        async def race():
+            return await asyncio.gather(confirm(), cancel())
+
+        confirmed, previous = flow.api.portal.call(race)
+        outcomes.add((confirmed, previous))
+        assert (confirmed, previous) in {("confirmed", "scoring"), ("JOB_NOT_AWAITING_REVIEW", "awaiting_review")}
+        assert flow.status(job) == "failed" and flow.reports(job) == []
+        stamp = flow.sql("SELECT confirmed_at FROM report_extractions WHERE job_id = :j", j=job)[0]
+        assert stamp["confirmed_at"] is None
+        assert flow.reopen_api(job, a).status_code == 409                 # a cancelled job is never reopened
 
 
 # ── F4: bounded-time sweep ──────────────────────────────────────────────────────────────────────────────────
