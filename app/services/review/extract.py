@@ -190,14 +190,19 @@ def _extract(file_path: str, report_type: str, sex_in: Any, age_in: Any, file_ki
     out = ExtractionOutput(file_kind=file_kind, pages=layout.page_meta(), raw_text=raw_text,
                            ocr_confidence=getattr(ocr, "confidence", None))
 
-    # --- parse: the column parser's table when it is usable, else the traced text reader -------------------
-    column = _pl._parse_column_lab_report_safe(file_path, report_type)
+    # --- parse: the traced text reader with the table model (visual lines, P3 section 4.2) ----------------------
     traced_rows: list[TracedRow] = []
     column_geo: dict[int, tuple[Optional[int], Any]] = {}
     unread: list[UnreadLine] = []
     unread_count = 0
     parse_warnings: list[str] = []
     structured = False
+    traced = parse_report_text_traced(raw_text, layout=layout if file_kind != "csv" else None)
+    column: dict[str, Any] = {}
+    if not traced.rows and file_kind == "pdf":
+        # T05 interim: the column parser is consulted only when the text path read nothing (T06 turns it into a
+        # cross-check and removes this fallback)
+        column = _pl._parse_column_lab_report_safe(file_path, report_type)
     if column.get("lab_values"):
         from app.services.lab_report_column_parser import column_rows_to_parsed_located
 
@@ -206,7 +211,6 @@ def _extract(file_path: str, report_type: str, sex_in: Any, age_in: Any, file_ki
             parsed_rows.append(p)
             column_geo[id(p)] = (page, bbox)
     else:
-        traced = parse_report_text_traced(raw_text)
         traced_rows = traced.rows
         parsed_rows = [t.row for t in traced_rows]
         unread, unread_count, parse_warnings = traced.unread, traced.unread_count, list(traced.warnings)

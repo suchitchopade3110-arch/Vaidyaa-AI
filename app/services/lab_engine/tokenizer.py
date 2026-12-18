@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Dict, List, Optional, Tuple
 
+from .admin_lines import classify_admin_line
 from .models import ParsedRow, RangeOption
 from .units import NUM_RE, fmt_num, is_unit_token, parse_number
 
@@ -127,7 +128,7 @@ _RANGE_LABEL = (r"(?:(?:bio\.?\s*)?(?:ref(?:erence)?\.?)(?:\s*(?:range|interval|
                 r"|normal(?:\s+(?:range|values?))?|range|desirable|optimal|expected|adult)")
 _NUM = NUM_RE
 _TWO_SIDED = re.compile(
-    rf"(?P<lo>[+-]?{_NUM})\s*(?:(?P<dash>-|~)\s*(?P<hi>{_NUM})|\s+to\s+(?P<hi2>[+-]?{_NUM}))(?![\d/]|-\d|\.\d)", re.I)
+    rf"(?P<lo>[+-]?{_NUM})\s*(?:(?P<dash>-|~)\s*(?P<hi>\+?{_NUM})|\s+to\s+(?P<hi2>[+-]?{_NUM}))(?![\d/]|-\d|\.\d)", re.I)
 _ONE_SIDED_HIGH = re.compile(
     rf"(?:(?P<op><=|<)\s*|(?P<w>up\s*to|upto|less\s+than|below|max(?:imum)?\.?|not\s+more\s+than)\s*)(?P<n>{_NUM})", re.I)
 _ONE_SIDED_LOW = re.compile(
@@ -602,7 +603,7 @@ def _range_token_end(tokens: List[str], i: int) -> Optional[int]:
         return i + 1
     n = len(tokens)
     if _numeric_tok(t) and i + 2 < n and tokens[i + 1].lower() in ("-", "~", "to") and _numeric_tok(tokens[i + 2]):
-        if not tokens[i + 2].startswith(("+", "-")) or tokens[i + 1].lower() == "to":
+        if not tokens[i + 2].startswith("-") or tokens[i + 1].lower() == "to":
             return i + 3
     if re.fullmatch(rf"[+-]?{_NUM}-", t) and i + 1 < n and _numeric_tok(tokens[i + 1]):
         return i + 2
@@ -1145,6 +1146,10 @@ def _parse_internal_inner(line: str, ctx: _Ctx, depth: int = 0) -> _Line:
             return dropped(extra, tail.unread + (1 if _result_like(norm, tokens) else 0))
 
     warnings: List[str] = []
+    if candidates:
+        # FR-2.10: every candidate is named, so a clinician sees which numbers were on the line
+        warnings.append(f"{name}: values {' and '.join(fmt_num(c) for c in candidates)} are all printed here; "
+                        "no column says which is the current result")
     if not tail.options:
         for w in tail.leftovers:
             if re.search(r"\d", w) and not re.fullmatch(r"[A-Za-z]+\d*", w.strip(".,;")):
@@ -1263,6 +1268,10 @@ def _is_section_heading(line: str) -> bool:
         return False
     if re.search(r"\d", re.sub(r"\([^)]*\)", "", norm)) or _is_prose(toks):
         return False
+    from .analytes import match_analyte  # local import: analytes imports nothing from here
+
+    if match_analyte(norm) is not None:
+        return False                           # "ESR", "HEMOGLOBIN": a test, never a section (FR-2.1)
     letters = re.sub(r"[^A-Za-z]", "", norm)
     words = {re.sub(r"[^a-z]", "", t.lower()) for t in toks}
     return letters.isupper() or bool(words & _SECTION_WORDS)
@@ -1272,6 +1281,7 @@ def _is_section_heading(line: str) -> bool:
 class TracedRow:
     row: ParsedRow
     line_ids: Tuple[int, ...]          # indexes into TracedParse.lines (or CSV file line numbers for @row meta)
+    facts: Optional[object] = None     # table.RowFacts when the row was read by the table model (P3)
 
 
 @dataclass
@@ -1291,29 +1301,72 @@ class TracedParse:
     structured: bool = False                              # True for the structured-CSV format
 
 
-def parse_lab_text_traced(text: str, decimal_comma: bool = False) -> TracedParse:
+def _table_plan(lines: List[str], layout: object) -> Optional[list]:
+    """The table model's reading plan for these physical lines, or None when no usable geometry came with them."""
+    phys = getattr(layout, "physical", None)
+    if not phys or len(phys) != len(lines):
+        return None
+    for p, ln in zip(phys, lines):
+        if " ".join((p.text or "").split()) != " ".join(ln.split()):
+            return None
+    from . import table
+
+    tl = table.lines_from_visual([getattr(p, "line", None) for p in phys], [getattr(p, "page", None) for p in phys])
+    if not any(tl):
+        return None
+    return table.plan(lines, tl)
+
+
+def parse_lab_text_traced(text: str, decimal_comma: bool = False, layout: object = None) -> TracedParse:
     """``parse_lab_text_ex`` that also says which physical lines every row, and every unread part, came from.
 
-    Physical lines are the non-empty stripped lines of ``text`` numbered from 0."""
+    Physical lines are the non-empty stripped lines of ``text`` numbered from 0. With a ``layout`` (a
+    ``DocumentLayout``: visual lines with cells) the table model (P3 section 4.2) decides which cells form a row;
+    without one the text is read exactly as before (CSV, plain text, old callers)."""
     lines = [ln.strip() for ln in (text or "").splitlines()]
     lines = [ln for ln in lines if ln]
-    atomic = sum(1 for ln in lines if _is_atomic(ln))
-    if lines and atomic / len(lines) >= 0.3:
-        logical = reassemble_cells_traced(lines)
+    plan = _table_plan(lines, layout) if layout is not None else None
+    # entries: (kind, logical line, physical line ids, facts)
+    entries: List[Tuple[str, str, Tuple[int, ...], Optional[object]]]
+    if plan is not None:
+        entries = [(it.kind, it.text, it.ids, it.facts) for it in plan]
     else:
-        logical = [(ln, (i,)) for i, ln in enumerate(lines)]
+        atomic = sum(1 for ln in lines if _is_atomic(ln))
+        if lines and atomic / len(lines) >= 0.3:
+            logical = reassemble_cells_traced(lines)
+        else:
+            logical = [(ln, (i,)) for i, ln in enumerate(lines)]
+        entries = [("line", ln, ids, None) for ln, ids in logical]
     ctx = _Ctx(decimal_comma=decimal_comma)
     out = TracedParse(lines=lines)
     last: Optional[ParsedRow] = None       # the row a following category list ("Deficient: <20") belongs to
     last_tr: Optional[TracedRow] = None
     i = 0
-    while i < len(logical):
-        ln, ids = logical[i]
-        if _is_header_line(ln):
+    while i < len(entries):
+        kind, ln, ids, facts = entries[i]
+        if kind in ("header", "page"):
+            ctx.roles = None                # a new table or page never inherits another table's column roles
+            last = None
+            last_tr = None
+            i += 1
+            continue
+        if kind == "unread":
+            out.unread_count += 1
+            out.unread.append(UnreadLine(ids, ln, 1))
+            last = None
+            last_tr = None
+            i += 1
+            continue
+        if kind == "admin" or (kind == "line" and classify_admin_line(ln) is not None):
+            last = None                     # a footer, phone number or address line is neither a row nor unread
+            last_tr = None
+            i += 1
+            continue
+        if kind == "line" and _is_header_line(ln):
             j = i
             toks: List[str] = []
-            while j < len(logical) and _is_header_line(logical[j][0]):
-                toks.extend(_tokens(normalize_line(logical[j][0])))
+            while j < len(entries) and entries[j][0] == "line" and _is_header_line(entries[j][1]):
+                toks.extend(_tokens(normalize_line(entries[j][1])))
                 j += 1
             if j - i >= 2 or len(toks) >= 2:
                 ctx.roles = _header_roles(toks)
@@ -1326,7 +1379,7 @@ def parse_lab_text_traced(text: str, decimal_comma: bool = False) -> TracedParse
             out.unread_count += res.unread
             out.unread.append(UnreadLine(ids, ln, res.unread))
         if res.rows:
-            trs = [TracedRow(r, ids) for r in res.rows]
+            trs = [TracedRow(r, ids, facts) for r in res.rows]
             out.rows.extend(trs)
             last = res.rows[-1] if len(res.rows) == 1 else None
             last_tr = trs[-1] if len(res.rows) == 1 else None
@@ -1341,6 +1394,8 @@ def parse_lab_text_traced(text: str, decimal_comma: bool = False) -> TracedParse
                 last_tr = None
             if _is_section_heading(ln):
                 ctx.section = normalize_line(ln).lower()
+                if plan is not None:
+                    ctx.roles = None        # a section heading ends the scope of the header above it
         i += 1
     return out
 
@@ -1502,12 +1557,14 @@ def parse_structured_csv(text: str) -> Optional[Tuple[List[ParsedRow], int, List
     return [t.row for t in traced.rows], traced.unread_count, traced.warnings
 
 
-def parse_report_text_traced(text: str) -> TracedParse:
-    """Structured CSV text or plain report text -> TracedParse (rows with line ids, unread lines, warnings)."""
+def parse_report_text_traced(text: str, layout: object = None) -> TracedParse:
+    """Structured CSV text or plain report text -> TracedParse (rows with line ids, unread lines, warnings).
+
+    ``layout`` (a ``DocumentLayout``) switches on the table model for PDF and image text (P3 section 4.2)."""
     structured = parse_structured_csv_traced(text)
     if structured is not None:
         return structured
-    return parse_lab_text_traced(text)
+    return parse_lab_text_traced(text, layout=layout)
 
 
 def parse_report_text(text: str) -> Tuple[List[ParsedRow], int, List[str]]:

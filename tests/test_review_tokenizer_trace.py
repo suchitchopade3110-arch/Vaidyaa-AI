@@ -118,8 +118,13 @@ def test_tk01_traced_equals_pre_p2_on_fixtures():
 
 def test_tk01_traced_equals_pre_p2_on_golden_samples(golden_texts):
     assert len(golden_texts) == 3
+    from app.services.lab_engine.admin_lines import classify_admin_line
+
     for name, text in golden_texts.items():
-        old_rows, old_unread = _old_parse_lab_text_ex(text)
+        # P3 (FR-2.11): administrative lines (phone, address, footer ...) are neither rows nor unread lines, so the
+        # pre-P2 reader is run on the text without them; everything else must read identically
+        body = "\n".join(ln for ln in text.splitlines() if not classify_admin_line(ln.strip()))
+        old_rows, old_unread = _old_parse_lab_text_ex(body)
         traced = parse_lab_text_traced(text)
         assert [t.row for t in traced.rows] == old_rows and traced.unread_count == old_unread, name
         assert old_rows, name

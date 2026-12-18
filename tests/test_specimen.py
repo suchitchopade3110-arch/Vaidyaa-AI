@@ -63,7 +63,6 @@ def test_a_n3d_csf_values_use_the_printed_csf_ranges_and_never_a_critical(tmp_pa
 
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T09", "the phone line is an unread line (admin classifier T07) and urine rows still come from the legacy reader")
 def test_a_n12_a_phone_number_is_not_the_urine_ph_and_no_legacy_rows_are_invented(tmp_path):
     lines = _lines("Ph: 0422-2345678", "URINE ROUTINE EXAMINATION", "pH 6.0", "Colour Pale yellow", "Protein Nil")
     rd = read(write_pdf(tmp_path / "n12.pdf", [lines]), None, None)

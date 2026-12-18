@@ -2164,7 +2164,6 @@ def _p3_table(tmp_path, name, rows, *, xs=XS4, header=None, size=None, extra=(),
 # ── N1: columns and layouts ─────────────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T05", "the printed range of this layout is lost and the registry range decides (S4)")
 def test_a_n1a_printed_range_wins_over_the_registry_range_for_a_woman(tmp_path):
     """ALT 25 U/L, printed 0-35, F 40 y: NORMAL against the printed range (registry F 7-19 would call it HIGH)."""
     rd = read(_p3_table(tmp_path, "n1a", [["ALT (SGPT)", "25", "U/L", "0-35"]]), "female", 40)
@@ -2174,7 +2173,6 @@ def test_a_n1a_printed_range_wins_over_the_registry_range_for_a_woman(tmp_path):
 
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T05", "the printed range of this layout is lost and the registry range decides (S4)")
 def test_a_n1b_alt_38_is_normal_against_the_printed_0_45(tmp_path):
     """M 45 y, ALT 38 U/L printed 0-45: 38 <= 45 is NORMAL, never HIGH against the registry M 7-30."""
     rd = read(_p3_table(tmp_path, "n1b", [["ALT", "38", "U/L", "0-45"]]), "male", 45)
@@ -2183,7 +2181,6 @@ def test_a_n1b_alt_38_is_normal_against_the_printed_0_45(tmp_path):
 
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T05", "the ESR row is mistaken for a section heading, so a child's report loses a row (FR-2.1)")
 def test_a_n1c_a_child_report_is_read_against_its_printed_paediatric_ranges(tmp_path):
     """M 8 y; Hb 12.1, WBC 9.8, platelets 310, neutrophils 40 %, lymphocytes 45 %, ESR 10 are all normal for a child.
     No adult registry range may be applied to a child (S4), so none is UNKNOWN or flagged."""
@@ -2210,7 +2207,6 @@ def _n1d_pages(tmp_path):
 
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T05", "the ESR row is mistaken for a section heading (FR-2.1)")
 def test_a_n1d_esr_row_is_present_and_normal_on_a_two_page_report(tmp_path):
     rd = read(_n1d_pages(tmp_path), "male", 45)
     row = rd.one("esr")
@@ -2227,7 +2223,6 @@ def test_a_n1d_the_footer_is_neither_a_row_nor_an_unread_line(tmp_path):
 
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T14", "no row is certain before the review triggers are calibrated (M6 ready)")
 def test_a_n1d_every_row_is_certain_and_the_report_is_ready(tmp_path):
     rd = read(_n1d_pages(tmp_path), "male", 45)
     assert rd.ready(), [(r.name_raw, r.review_codes) for r in rd.rows]
@@ -2294,10 +2289,7 @@ def _n1g_pdfs(tmp_path):
 
 @pytest.mark.usefixtures("p3_offline")
 @pytest.mark.parametrize("layout", [
-    pytest.param("std", marks=p3_xfail("T06", "the fixed-band column reader loses the range of the standard layout")),
-    "flag",   # already read correctly today (the column reader agrees); kept as a regression guard
-    pytest.param("after", marks=p3_xfail("T06", "the fixed-band column reader takes the range as the result when "
-                                                 "the unit follows the range")),
+    "std", "flag", "after",
 ])
 def test_a_n1g_the_column_reader_agrees_with_the_text_path_on_standard_layouts(tmp_path, layout):
     rd = read(_n1g_pdfs(tmp_path)[layout], "male", 50)
@@ -2314,7 +2306,6 @@ def test_a_n1g_the_column_reader_agrees_with_the_text_path_on_standard_layouts(t
 # ── N2: method and technology cells ─────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T05", "technology cells are read as parts of the test name")
 def test_a_n2a_technology_column_is_dropped_and_the_criticals_are_found(tmp_path):
     """K 6.9 (> 6.5), Na 112 (< 118) and fasting glucose 32 (< 40) are critical under every policy."""
     xs = [40, 190, 300, 370, 440]
@@ -2346,7 +2337,6 @@ def test_a_n2b_method_under_the_name_never_makes_a_value_or_a_critical(tmp_path)
 
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T05", "method cells become rows or unread lines")
 def test_a_n2c_method_cells_are_neither_rows_nor_unread_lines(tmp_path):
     xs = [40, 170, 300, 370, 440]
     rows = [["Test Name", "Method", "Result", "Units", "Reference Range"],
@@ -2362,7 +2352,6 @@ def test_a_n2c_method_cells_are_neither_rows_nor_unread_lines(tmp_path):
 # ── N4: units ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T10", "the unit of the column header 'Result (x10^3/uL)' is not applied to the rows")
 def test_a_n4a_the_header_unit_applies_to_rows_without_a_unit_cell(tmp_path):
     xs = [40, 240, 360]
     rows = [["Test Name", "Result (x10^3/uL)", "Reference Range"], ["WBC", "7.2", "4.0-11.0"],
@@ -2438,7 +2427,6 @@ def test_a_n5_urine_rows_are_engine_rows_never_legacy(tmp_path):
 # ── N8: flag-first table ────────────────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T11", "a flag cell is inherited by the next row or glued to the name")
 def test_a_n8_a_blank_flag_cell_inherits_nothing(tmp_path):
     xs = [40, 80, 270, 330, 400]
     rows = [["Flag", "Test", "Result", "Unit", "Range"], ["LL", "Haemoglobin", "5.2", "g/dL", "13.0-17.0"],
@@ -2514,7 +2502,6 @@ def test_a_n11_a_form_block_is_one_row_named_by_its_test_name_label(tmp_path):
 # ── N14: OCR-damaged column headers ─────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T05", "a header with OCR typos is not resolved to the current column")
 def test_a_n14a_a_fuzzy_header_still_finds_the_current_column(tmp_path):
     xs = [40, 190, 280, 370, 430]
     rows = [["Test", "Prev1ous", "Curent", "Unit", "Range"], ["Haemoglobin", "11.8", "5.6", "g/dL", "13.0-17.0"]]
@@ -2524,7 +2511,6 @@ def test_a_n14a_a_fuzzy_header_still_finds_the_current_column(tmp_path):
 
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T05", "an unresolvable header picks a column silently instead of listing both candidates")
 def test_a_n14b_an_unresolvable_header_lists_both_candidates_and_warns_about_the_critical(tmp_path):
     xs = [40, 190, 280, 370]
     rows = [["Test", "Col A", "Col B", "Unit"], ["Haemoglobin", "11.8", "5.6", "g/dL"]]
@@ -2553,7 +2539,6 @@ def test_a_n15_administrative_lines_are_neither_rows_nor_unread_lines(tmp_path):
 
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T14", "no row is certain before the review triggers are calibrated (M6 ready)")
 def test_a_n15_a_normal_report_with_footers_is_ready(tmp_path):
     assert read(_n15_pdf(tmp_path), "male", 45).ready()
 
