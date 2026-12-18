@@ -388,3 +388,81 @@ def test_dedup_requires_equivalent_units_when_both_present():
 def test_dedup_requires_the_same_value():
     assert len(preprocessor.deduplicate_lab_values([
         LV(name="Hemoglobin", value=9.0, unit="g/dL"), LV(name="Hb", value=13.0, unit="g/dL")])) == 2
+
+
+# ══ P3 T03: A-N6b, sideways pages (plans/P3.md section 3) ══════════════════════════════════════════════════════════
+# A 3-row fictional report is drawn upright, rasterised at 150 dpi, rotated +90 and -90 degrees and saved as PNG and as
+# an image-only PDF. Real PaddleOCR is used (the OCR cache is not involved): the point is orientation handling.
+
+_N6B_LINES = [("Hemoglobin", "13.2", "g/dL", "13.0-17.0"), ("Sodium", "139", "mmol/L", "135-145"),
+              ("Potassium", "4.2", "mmol/L", "3.5-5.1")]
+_N6B_Y = [130.0, 160.0, 190.0]                      # row baselines from the page top, in points
+_N6B_X = [60.0, 250.0, 330.0, 430.0]                # Test, Result, Unit, Range columns
+_N6B_DPI = 150
+
+
+def _n6b_fixture(tmp_path, rotation):
+    """(png path, image-only pdf path, upright page size in points). ``rotation``: 0, 90 (clockwise) or -90."""
+    import fitz
+    from PIL import Image
+
+    from tests.p3_helpers import write_pdf
+
+    cells = [(y, [(x, text) for x, text in zip(_N6B_X, row)]) for y, row in zip(_N6B_Y, _N6B_LINES)]
+    cells.insert(0, (100.0, [(x, h) for x, h in zip(_N6B_X, ["Test Name", "Result", "Unit", "Reference Range"])]))
+    upright = write_pdf(tmp_path / "upright.pdf", [cells], font_size=13.0)
+    with fitz.open(upright) as doc:
+        pix = doc[0].get_pixmap(dpi=_N6B_DPI)
+        size = (doc[0].rect.width, doc[0].rect.height)
+    img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+    if rotation:
+        img = img.rotate(-rotation, expand=True)   # PIL rotates counter-clockwise: -90 is a clockwise quarter turn
+    png = tmp_path / f"page_{rotation}.png"
+    pdf = tmp_path / f"page_{rotation}.pdf"
+    img.save(png)
+    img.save(pdf, "PDF", resolution=float(_N6B_DPI))
+    return str(png), str(pdf), size
+
+
+def _n6b_read(path):
+    from app.services.review.extract import extract_report
+
+    return extract_report(path, "lab", "male", 40)
+
+
+def _n6b_values(out):
+    return {r.name_raw.lower(): r.value_num for r in out.rows if r.kind == "row"}
+
+
+@pytest.mark.parametrize("kind", ["png", "pdf"])
+def test_a_n6b_fixture_sanity_the_upright_page_reads_all_three_rows(tmp_path, kind):
+    """Without this, an expected failure of the rotated cases could hide a broken fixture."""
+    png, pdf, _ = _n6b_fixture(tmp_path, 0)
+    out = _n6b_read(png if kind == "png" else pdf)
+    assert out.status == "ok"
+    got = _n6b_values(out)
+    assert got.get("hemoglobin") == 13.2 and got.get("sodium") == 139 and got.get("potassium") == 4.2, got
+
+
+@pytest.mark.parametrize("kind", ["png", "pdf"])
+@pytest.mark.parametrize("rotation", [90, -90])
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="P3 T16: a sideways page is not rotated for reading")
+def test_a_n6b_a_sideways_page_is_rotated_for_reading_and_boxes_stay_in_the_input_frame(tmp_path, rotation, kind):
+    """Rows read as upright; the detected content rotation is 90 or 270; every row's box lies in the band where its
+    text is drawn on the sideways page (the page the clinician sees)."""
+    png, pdf, (w, h) = _n6b_fixture(tmp_path, rotation)
+    out = _n6b_read(png if kind == "png" else pdf)
+    assert out.status == "ok"
+    got = _n6b_values(out)
+    assert got == {"hemoglobin": 13.2, "sodium": 139, "potassium": 4.2}, got
+    meta = out.pages[0] if out.pages else {}
+    rot = meta.get("content_rotation")
+    assert rot in (90, 270) or (isinstance(rot, list) and rot and rot[0] in (90, 270)), rot
+    # A clockwise quarter turn maps an upright point (x, y_down) to (h - y_down, x); a counter-clockwise one to
+    # (y_down, w - x), in points of the sideways page. The band that matters is the axis across the text direction.
+    for row, y in zip([r for r in out.rows if r.kind == "row"], _N6B_Y):
+        x0, y0, x1, y1 = row.source_bbox
+        centre = (x0 + x1) / 2
+        want = (h - y + 4.5) if rotation == 90 else (y - 4.5)
+        assert abs(centre - want) <= 15.0, (row.name_raw, centre, want)
+        assert (y1 - y0) > (x1 - x0)                      # sideways text: the box is taller than wide

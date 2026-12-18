@@ -2133,3 +2133,444 @@ def test_microscopy_rows_use_urine_keys_not_the_blood_wbc_rbc():
     assert all(r.flag == "NORMAL" for r in rows)
     blood = _analyse("WBC 7200 /uL 4000-11000\nRBC 4.8 million/uL 4.5-5.9").rows
     assert [r.analyte_key for r in blood] == ["wbc", "rbc"]
+
+
+# ══ P3 T03: Appendix A reproductions (plans/P3.md section 3) ═══════════════════════════════════════════════════
+# Every fixture is drawn in the test (reportlab, fictional data) and read with the product's extract_report. The
+# expectations are clinical (Table C zones, printed ranges, S2-S6) and were written in the plan before any code ran.
+# A reproduction that the current product gets wrong is xfail(strict=True) until the named task lands.
+
+from tests.p3_helpers import (  # noqa: E402
+    A4_LANDSCAPE,
+    confirmed_flag,
+    grid,
+    p3_xfail,
+    read,
+    text_line,
+    write_pdf,
+)
+
+HDR4 = ["Test Name", "Result", "Units", "Reference Range"]
+XS4 = [40, 305, 375, 445]
+
+
+def _p3_table(tmp_path, name, rows, *, xs=XS4, header=None, size=None, extra=(), y0=100.0, pages=None):
+    hdr = HDR4 if header is None else header
+    lines = grid(xs, [hdr, *rows], y0=y0) + list(extra)
+    kw = {"size": size} if size else {}
+    return write_pdf(tmp_path / f"{name}.pdf", pages or [lines], **kw)
+
+
+# ── N1: columns and layouts ─────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T05", "the printed range of this layout is lost and the registry range decides (S4)")
+def test_a_n1a_printed_range_wins_over_the_registry_range_for_a_woman(tmp_path):
+    """ALT 25 U/L, printed 0-35, F 40 y: NORMAL against the printed range (registry F 7-19 would call it HIGH)."""
+    rd = read(_p3_table(tmp_path, "n1a", [["ALT (SGPT)", "25", "U/L", "0-35"]]), "female", 40)
+    row = rd.one("alt")
+    assert row.prelim_flag == "NORMAL" and (row.ref_low, row.ref_high) == (0, 35)
+    assert "NR-COLUMN" not in rd.codes(row)
+
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T05", "the printed range of this layout is lost and the registry range decides (S4)")
+def test_a_n1b_alt_38_is_normal_against_the_printed_0_45(tmp_path):
+    """M 45 y, ALT 38 U/L printed 0-45: 38 <= 45 is NORMAL, never HIGH against the registry M 7-30."""
+    rd = read(_p3_table(tmp_path, "n1b", [["ALT", "38", "U/L", "0-45"]]), "male", 45)
+    row = rd.one("alt")
+    assert row.prelim_flag == "NORMAL" and (row.ref_low, row.ref_high) == (0, 45)
+
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T05", "the ESR row is mistaken for a section heading, so a child's report loses a row (FR-2.1)")
+def test_a_n1c_a_child_report_is_read_against_its_printed_paediatric_ranges(tmp_path):
+    """M 8 y; Hb 12.1, WBC 9.8, platelets 310, neutrophils 40 %, lymphocytes 45 %, ESR 10 are all normal for a child.
+    No adult registry range may be applied to a child (S4), so none is UNKNOWN or flagged."""
+    rows = [["Hb", "12.1", "g/dL", "11.5-15.5"], ["WBC", "9.8", "×10³/µL", "5.0-14.5"],
+            ["Platelets", "310", "×10³/µL", "150-450"], ["Neutrophils", "40", "%", "25-60"],
+            ["Lymphocytes", "45", "%", "30-60"], ["ESR", "10", "mm/hr", "0-20"]]
+    rd = read(_p3_table(tmp_path, "n1c", rows), "male", 8)
+    printed = {"hb": (11.5, 15.5), "wbc": (5.0, 14.5), "platelets": (150, 450), "neutrophils": (25, 60),
+               "lymphocytes": (30, 60), "esr": (0, 20)}
+    assert len(rd.rows) == 6
+    for key, rng in printed.items():
+        row = rd.one(key)
+        assert row.prelim_flag == "NORMAL", key
+        assert (row.ref_low, row.ref_high) == rng, key
+
+
+def _n1d_pages(tmp_path):
+    footer = text_line(800, "Toll free 1800-000-0150 · Reports in 24 hrs = 15.0")
+    p1 = grid(XS4, [HDR4, ["Hemoglobin", "14.5", "g/dL", "13.0-17.0"], ["ESR", "10", "mm/hr", "0-15"],
+                    ["WBC", "7.2", "×10³/µL", "4.0-11.0"]], y0=100) + [footer]
+    p2 = grid(XS4, [HDR4, ["Platelets", "250", "×10³/µL", "150-450"],
+                    ["Sodium", "139", "mmol/L", "135-145"]], y0=100) + [footer]
+    return write_pdf(tmp_path / "n1d.pdf", [p1, p2])
+
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T05", "the ESR row is mistaken for a section heading (FR-2.1)")
+def test_a_n1d_esr_row_is_present_and_normal_on_a_two_page_report(tmp_path):
+    rd = read(_n1d_pages(tmp_path), "male", 45)
+    row = rd.one("esr")
+    assert row.prelim_flag == "NORMAL" and row.value_num == 10 and (row.ref_low, row.ref_high) == (0, 15)
+    assert len(rd.rows) == 5
+
+
+@pytest.mark.usefixtures("p3_offline")
+def test_a_n1d_the_footer_is_neither_a_row_nor_an_unread_line(tmp_path):
+    rd = read(_n1d_pages(tmp_path), "male", 45)
+    assert not rd.unread, rd.unread_text()
+    assert not [r for r in rd.rows if "toll" in (r.source_text or "").lower() or "reports" in (r.name_raw or "").lower()]
+    assert not [r for r in rd.rows if r.value_num == 15.0 or r.value_num == 24.0]
+
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T14", "no row is certain before the review triggers are calibrated (M6 ready)")
+def test_a_n1d_every_row_is_certain_and_the_report_is_ready(tmp_path):
+    rd = read(_n1d_pages(tmp_path), "male", 45)
+    assert rd.ready(), [(r.name_raw, r.review_codes) for r in rd.rows]
+
+
+def _n1e_pdf(tmp_path):
+    xs = [40, 260, 340, 430, 520]
+    rows = [["Test", "Previous", "Current", "Unit", "Ref"], ["Hb", "12.8", "5.2", "g/dL", "13.0-17.0"],
+            ["Platelet Count", "210000", "14000", "/cumm", "150000-410000"],
+            ["Sodium", "139", "121", "mmol/L", "135-145"], ["Potassium", "6.8", "4.1", "mmol/L", "3.5-5.1"]]
+    return write_pdf(tmp_path / "n1e.pdf", [grid(xs, rows, y0=100)], size=A4_LANDSCAPE)
+
+
+@pytest.mark.usefixtures("p3_offline")
+def test_a_n1e_the_current_column_is_the_result_and_the_previous_never_alerts(tmp_path):
+    """Hb 5.2 (< 6.0: critical everywhere), platelets 14000 /cumm = 14 x10^3/uL (< 20), Na 121 (registry limit 125,
+    inside Table C's guard) are CRITICAL_LOW; K 4.1 is NORMAL and the previous K 6.8 raises nothing."""
+    rd = read(_n1e_pdf(tmp_path), "male", 60)
+    hb, plt, na, k = rd.one("hb"), rd.one("platelet"), rd.one("sodium"), rd.one("potassium")
+    assert (hb.value_num, hb.prelim_flag) == (5.2, "CRITICAL_LOW")
+    assert (plt.value_num, plt.prelim_flag) == (14000, "CRITICAL_LOW")
+    assert (na.value_num, na.prelim_flag) == (121, "CRITICAL_LOW")
+    assert (k.value_num, k.prelim_flag) == (4.1, "NORMAL")
+    assert not [r for r in rd.rows if r.prelim_flag and r.prelim_flag.startswith("CRITICAL") and r.value_num == 6.8]
+    unread = rd.unread_text().lower()
+    assert not any(w in unread for w in ("hb", "platelet", "sodium", "potassium"))
+
+
+def _n1f_pdf(tmp_path, name, dates, values):
+    xs = [40, 240, 320, 400, 470, 530]
+    rows = [["Test", *dates, "Unit", "Ref"], ["Potassium", *values, "mmol/L", "3.5-5.1"]]
+    return write_pdf(tmp_path / f"{name}.pdf", [grid(xs, rows, y0=100)], size=A4_LANDSCAPE)
+
+
+@pytest.mark.usefixtures("p3_offline")
+@pytest.mark.parametrize("order", ["oldest_left", "newest_left"])
+def test_a_n1f_the_newest_dated_column_is_the_result_wherever_it_sits(tmp_path, order):
+    """K 6.9 on 26/03/2026 is > 6.5 (critical everywhere): CRITICAL_HIGH with NR-CRITICAL, whether the newest date is
+    the right-most or the left-most column."""
+    dates = ["12/01/2026", "19/02/2026", "26/03/2026"]
+    values = ["4.2", "5.1", "6.9"]
+    if order == "newest_left":
+        dates, values = dates[::-1], values[::-1]
+    rd = read(_n1f_pdf(tmp_path, order, dates, values), "male", 50)
+    k = rd.one("potassium")
+    assert k.value_num == 6.9 and k.prelim_flag == "CRITICAL_HIGH" and "NR-CRITICAL" in rd.codes(k)
+
+
+def _n1g_pdfs(tmp_path):
+    std = write_pdf(tmp_path / "g_std.pdf", [grid(XS4, [HDR4, ["Hemoglobin", "14.2", "g/dL", "13.0-17.0"],
+                                                          ["Sodium", "139", "mmol/L", "135-145"],
+                                                          ["Potassium", "4.2", "mmol/L", "3.5-5.1"]], y0=100)])
+    flag = write_pdf(tmp_path / "g_flag.pdf", [grid(
+        [40, 260, 320, 370, 445], [["Test Name", "Result", "Flag", "Units", "Reference Range"],
+                                   ["Hemoglobin", "17.8", "H", "g/dL", "13.0-17.0"],
+                                   ["Sodium", "139", "", "mmol/L", "135-145"],
+                                   ["Potassium", "4.2", "", "mmol/L", "3.5-5.1"]], y0=100)])
+    after = write_pdf(tmp_path / "g_after.pdf", [grid(
+        [40, 260, 330, 450], [["Test Name", "Result", "Reference Range", "Units"],
+                              ["Hemoglobin", "14.2", "13.0-17.0", "g/dL"], ["Sodium", "139", "135-145", "mmol/L"],
+                              ["Potassium", "4.2", "3.5-5.1", "mmol/L"]], y0=100)])
+    return {"std": std, "flag": flag, "after": after}
+
+
+@pytest.mark.usefixtures("p3_offline")
+@pytest.mark.parametrize("layout", [
+    pytest.param("std", marks=p3_xfail("T06", "the fixed-band column reader loses the range of the standard layout")),
+    "flag",   # already read correctly today (the column reader agrees); kept as a regression guard
+    pytest.param("after", marks=p3_xfail("T06", "the fixed-band column reader takes the range as the result when "
+                                                 "the unit follows the range")),
+])
+def test_a_n1g_the_column_reader_agrees_with_the_text_path_on_standard_layouts(tmp_path, layout):
+    rd = read(_n1g_pdfs(tmp_path)[layout], "male", 50)
+    hb_value, hb_flag = (17.8, "HIGH") if layout == "flag" else (14.2, "NORMAL")
+    want = {"hemoglobin": (hb_value, "g/dL", (13.0, 17.0), hb_flag), "sodium": (139, "mmol/L", (135, 145), "NORMAL"),
+            "potassium": (4.2, "mmol/L", (3.5, 5.1), "NORMAL")}
+    assert len(rd.rows) == 3
+    for key, (value, unit, rng, flag) in want.items():
+        row = rd.one(key)
+        assert (row.value_num, row.unit_raw, (row.ref_low, row.ref_high), row.prelim_flag) == (value, unit, rng, flag)
+        assert row.origin != "column" and "NR-COLUMN" not in rd.codes(row)
+
+
+# ── N2: method and technology cells ─────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T05", "technology cells are read as parts of the test name")
+def test_a_n2a_technology_column_is_dropped_and_the_criticals_are_found(tmp_path):
+    """K 6.9 (> 6.5), Na 112 (< 118) and fasting glucose 32 (< 40) are critical under every policy."""
+    xs = [40, 190, 300, 370, 440]
+    rows = [["Test Name", "Technology", "Value", "Units", "Bio. Ref. Interval"],
+            ["Potassium", "ISE Indirect", "6.9", "mmol/L", "3.5-5.1"],
+            ["Sodium", "ISE Indirect", "112", "mmol/L", "136-145"],
+            ["Glucose Fasting", "Hexokinase", "32", "mg/dL", "70-100"]]
+    rd = read(write_pdf(tmp_path / "n2a.pdf", [grid(xs, rows, y0=100)]), "male", 50)
+    assert [r.name_raw for r in rd.rows] == ["Potassium", "Sodium", "Glucose Fasting"]
+    flags = {r.name_raw: r.prelim_flag for r in rd.rows}
+    assert flags == {"Potassium": "CRITICAL_HIGH", "Sodium": "CRITICAL_LOW", "Glucose Fasting": "CRITICAL_LOW"}
+    assert all("NR-CRITICAL" in rd.codes(r) for r in rd.rows)
+    assert "ise" not in rd.unread_text().lower() and "hexokinase" not in rd.unread_text().lower()
+    assert rd.headline() == "critical"
+
+
+@pytest.mark.usefixtures("p3_offline")
+def test_a_n2b_method_under_the_name_never_makes_a_value_or_a_critical(tmp_path):
+    xs = [40, 300, 370, 440]
+    lines = grid(xs, [HDR4, ["GLUCOSE (PP, 2 Hrs)", "268", "mg/dL", "< 140"]], y0=100)
+    lines += [text_line(124, "Method: GOD-POD")]
+    lines += grid(xs, [["FBS", "186", "mg/dL", "70 - 100"]], y0=140)
+    rd = read(write_pdf(tmp_path / "n2b.pdf", [lines]), "female", 55)
+    pp, fbs = rd.one("glucose"), rd.one("fbs")
+    assert (pp.value_num, pp.prelim_flag) == (268, "HIGH") and (fbs.value_num, fbs.prelim_flag) == (186, "HIGH")
+    assert not [r for r in rd.rows if r.value_num == 2]                          # the "2" of "2 Hrs"
+    assert not [r for r in rd.rows if (r.prelim_flag or "").startswith("CRITICAL")]  # 40 < 186, 268 < 500
+    assert "hypoglyc" not in rd.response_text()
+
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T05", "method cells become rows or unread lines")
+def test_a_n2c_method_cells_are_neither_rows_nor_unread_lines(tmp_path):
+    xs = [40, 170, 300, 370, 440]
+    rows = [["Test Name", "Method", "Result", "Units", "Reference Range"],
+            ["TSH", "C.L.I.A", "2.1", "uIU/mL", "0.4-4.0"], ["Glucose Fasting", "GOD-POD", "88", "mg/dL", "70-100"],
+            ["HbA1c", "HPLC", "5.4", "%", "< 5.7"]]
+    rd = read(write_pdf(tmp_path / "n2c.pdf", [grid(xs, rows, y0=100)]), "male", 40)
+    assert len(rd.rows) == 3
+    for method in ("c.l.i.a", "god-pod", "hplc"):
+        assert not [r for r in rd.rows if method in (r.name_raw or "").lower()]
+        assert method not in rd.unread_text().lower()
+
+
+# ── N4: units ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T10", "the unit of the column header 'Result (x10^3/uL)' is not applied to the rows")
+def test_a_n4a_the_header_unit_applies_to_rows_without_a_unit_cell(tmp_path):
+    xs = [40, 240, 360]
+    rows = [["Test Name", "Result (x10^3/uL)", "Reference Range"], ["WBC", "7.2", "4.0-11.0"],
+            ["Platelets", "250", "150-450"]]
+    rd = read(write_pdf(tmp_path / "n4a.pdf", [grid(xs, rows, y0=100)]), "male", 40)
+    wbc, plt = rd.one("wbc"), rd.one("platelets")
+    assert wbc.prelim_flag == "NORMAL" and plt.prelim_flag == "NORMAL"
+    assert "10" in (wbc.unit_raw or "") and "10" in (plt.unit_raw or "")
+    assert not [r for r in rd.rows if (r.prelim_flag or "").startswith("CRITICAL")]
+
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T10", "a unit-less 7.2 is scored as 7.2 /uL, a false CRITICAL_LOW")
+def test_a_n4b_a_unitless_wbc_is_never_a_critical_and_cannot_be_accepted_without_a_unit(tmp_path):
+    from app.services.review import rows as rows_mod
+
+    rd = read(write_pdf(tmp_path / "n4b.pdf", [[text_line(100, "Total WBC Count 7.2 H")]]), "male", 40)
+    wbc = rd.one("wbc")
+    assert wbc.prelim_flag not in ("CRITICAL_LOW", "CRITICAL_HIGH") and "NR-UNIT" in rd.codes(wbc)
+    assert "UNIT_REQUIRED" in rows_mod.acceptance_errors(wbc)
+    assert confirmed_flag(rd, wbc, unit_raw="×10³/µL") not in ("CRITICAL_LOW", "CRITICAL_HIGH")
+
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T10", "an unrecognised OCR-garbled unit is not reviewed as a unit problem")
+def test_a_n4c_a_garbled_unit_is_reviewed_and_never_critical(tmp_path):
+    rd = read(write_pdf(tmp_path / "n4c.pdf", [[text_line(100, "WBC 7.2 KuL 4.0-10.5")]]), "male", 40)
+    wbc = rd.one("wbc")
+    assert "NR-UNIT" in rd.codes(wbc) and (wbc.prelim_flag or "") not in ("CRITICAL_LOW", "CRITICAL_HIGH")
+
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T10", "a unit-less hemoglobin 6.1 is read as g/dL and called CRITICAL_LOW (S6)")
+def test_a_n4d_a_unitless_hemoglobin_that_looks_critical_is_unknown_until_the_unit_is_confirmed(tmp_path):
+    """6.1 g/dL is critical (the engine's haemoglobin limit is 7.0); 6.1 mmol/L = 9.8 g/dL is only LOW. The verdict depends on the unit, so the unit must be confirmed, and the critical must not be hidden."""
+    rd = read(write_pdf(tmp_path / "n4d.pdf", [[text_line(100, "Hemoglobin 6.1")]]), "male", 40)
+    hb = rd.one("hemoglobin")
+    assert hb.prelim_flag == "UNKNOWN"
+    assert {"NR-UNIT", "NR-CRITICAL"} <= rd.codes(hb)
+    assert confirmed_flag(rd, hb, unit_raw="g/dL") == "CRITICAL_LOW"
+    assert confirmed_flag(rd, hb, unit_raw="mmol/L") == "LOW"
+
+
+# ── N5: serology and urine on one report (regression) ───────────────────────────────────────────────────────────
+
+URINE_ROUTINE = ["URINE ROUTINE EXAMINATION", "Colour Pale yellow", "Specific Gravity 1.020", "Protein Nil",
+                 "Glucose Nil", "Ketones Absent", "Nitrite Negative", "Pus cells 1-2 /hpf"]
+
+
+def _n5_pdf(tmp_path):
+    lines = [text_line(100, "SEROLOGY"), text_line(116, "HBsAg Reactive")]
+    lines += [text_line(150 + 16 * i, t) for i, t in enumerate(URINE_ROUTINE)]
+    return write_pdf(tmp_path / "n5.pdf", [lines])
+
+
+@pytest.mark.usefixtures("p3_offline")
+def test_a_n5_serology_rows_are_blood_rows_and_hbsag_reactive_is_positive(tmp_path):
+    rd = read(_n5_pdf(tmp_path), "male", 40)
+    hb = rd.one("hbsag")
+    assert hb.prelim_flag == "POSITIVE" and hb.specimen != "urine" and hb.analyte_key not in ("urine_protein",)
+
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T09", "urine rows still come from the legacy regex reader (origin legacy_urine)")
+def test_a_n5_urine_rows_are_engine_rows_never_legacy(tmp_path):
+    rd = read(_n5_pdf(tmp_path), "male", 40)
+    urine = [r for r in rd.rows if r.specimen == "urine"]
+    assert urine, "precondition: the urine routine rows were read"
+    assert all(r.origin == "text" for r in urine), sorted({r.origin for r in urine})
+    assert "NR-LEGACY-URINE" not in {c for r in rd.rows for c in r.review_codes}
+
+
+# ── N8: flag-first table ────────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T11", "a flag cell is inherited by the next row or glued to the name")
+def test_a_n8_a_blank_flag_cell_inherits_nothing(tmp_path):
+    xs = [40, 80, 270, 330, 400]
+    rows = [["Flag", "Test", "Result", "Unit", "Range"], ["LL", "Haemoglobin", "5.2", "g/dL", "13.0-17.0"],
+            ["", "Sodium", "139", "mmol/L", "135-145"], ["L", "Platelet Count", "110", "x10^3/uL", "150-450"]]
+    rd = read(write_pdf(tmp_path / "n8.pdf", [grid(xs, rows, y0=100)]), "male", 50)
+    hb, na, plt = rd.one("haemoglobin"), rd.one("sodium"), rd.one("platelet")
+    assert hb.prelim_flag == "CRITICAL_LOW"
+    assert na.prelim_flag == "NORMAL" and not na.printed_flag
+    assert plt.prelim_flag == "LOW" and plt.printed_flag == "L" and "NR-FLAG" not in rd.codes(plt)
+
+
+# ── N9: titres ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _titre_pdf(tmp_path, name, with_cutoff):
+    lines = [text_line(100, "Widal S. Typhi O 1:160"), text_line(116, "Widal S. Typhi H 1:320")]
+    if with_cutoff:
+        lines.append(text_line(132, "Significant titre: >= 1:80"))
+    return write_pdf(tmp_path / f"{name}.pdf", [lines])
+
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T09", "titres are not read as rows with a titre value type")
+def test_a_n9a_titres_at_or_above_the_printed_cutoff_are_positive(tmp_path):
+    """1:160 and 1:320 are at or above the printed significant titre 1:80: POSITIVE, an abnormal (never "low")
+    report."""
+    rd = read(_titre_pdf(tmp_path, "n9a", True), "male", 30)
+    assert len(rd.rows) == 2 and all(r.prelim_flag == "POSITIVE" for r in rd.rows)
+    assert {(r.parsed_payload or {}).get("value_type") for r in rd.rows} == {"titre"} or all(
+        (r.text_value or "").replace(" ", "") in ("1:160", "1:320") for r in rd.rows)
+    assert rd.headline() == "abnormal"
+
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T09", "a titre without a cut-off is dropped or scored instead of being unknown and reviewed")
+def test_a_n9b_a_titre_without_a_printed_cutoff_is_unknown_and_reviewed_never_dropped(tmp_path):
+    rd = read(_titre_pdf(tmp_path, "n9b", False), "male", 30)
+    assert len(rd.rows) == 2
+    assert all(r.prelim_flag == "UNKNOWN" and "NR-TITRE" in rd.codes(r) for r in rd.rows)
+
+
+# ── N10: interpretive lines ─────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T07", "interpretive notes and index lines become rows or unread lines")
+def test_a_n10_interpretive_lines_are_neither_rows_nor_unread_lines(tmp_path):
+    lines = [text_line(100, "HBsAg Reactive"), text_line(116, "S/Co 28.4"),
+             text_line(140, "LDL: Not calculated (TG > 400 mg/dL)"),
+             text_line(156, "Unable to calculate (TG > 4.5 mmol/L)"), text_line(172, "Diagnosing Diabetes >= 6.5 %")]
+    rd = read(write_pdf(tmp_path / "n10.pdf", [lines]), "male", 50)
+    assert len(rd.rows) == 1 and rd.rows[0].prelim_flag == "POSITIVE" and "hbsag" in rd.rows[0].name_raw.lower()
+    assert not rd.unread, rd.unread_text()
+
+
+# ── N11: form-style report ──────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T12", "a 'Label : value' form is not read by its labels")
+def test_a_n11_a_form_block_is_one_row_named_by_its_test_name_label(tmp_path):
+    """K 2.2 < 2.5 (critical everywhere); the second block's 2.6 is critical by the registry limit 3.0 (Table C's
+    guard band 2.5-3.0)."""
+    def block(y, value):
+        return [text_line(y, "Test Name : Serum Potassium"), text_line(y + 14, "Specimen : Serum"),
+                text_line(y + 28, f"Result : {value} mmol/L"), text_line(y + 42, "Reference : 3.5 - 5.1")]
+
+    rd = read(write_pdf(tmp_path / "n11.pdf", [block(100, "2.2") + block(180, "2.6")]), "male", 50)
+    assert len(rd.rows) == 2 and not [r for r in rd.rows if r.name_raw.strip().lower() == "result"]
+    first, second = rd.rows
+    assert first.name_raw == "Serum Potassium" and first.analyte_key == "potassium"
+    assert (first.value_num, first.prelim_flag) == (2.2, "CRITICAL_LOW") and "NR-CRITICAL" in rd.codes(first)
+    assert (second.value_num, second.prelim_flag) == (2.6, "CRITICAL_LOW")
+
+
+# ── N14: OCR-damaged column headers ─────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T05", "a header with OCR typos is not resolved to the current column")
+def test_a_n14a_a_fuzzy_header_still_finds_the_current_column(tmp_path):
+    xs = [40, 190, 280, 370, 430]
+    rows = [["Test", "Prev1ous", "Curent", "Unit", "Range"], ["Haemoglobin", "11.8", "5.6", "g/dL", "13.0-17.0"]]
+    rd = read(write_pdf(tmp_path / "n14a.pdf", [grid(xs, rows, y0=100)]), "male", 50)
+    hb = rd.one("haemoglobin")
+    assert hb.value_num == 5.6 and hb.prelim_flag == "CRITICAL_LOW"
+
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T05", "an unresolvable header picks a column silently instead of listing both candidates")
+def test_a_n14b_an_unresolvable_header_lists_both_candidates_and_warns_about_the_critical(tmp_path):
+    xs = [40, 190, 280, 370]
+    rows = [["Test", "Col A", "Col B", "Unit"], ["Haemoglobin", "11.8", "5.6", "g/dL"]]
+    rd = read(write_pdf(tmp_path / "n14b.pdf", [grid(xs, rows, y0=100)]), "male", 50)
+    hb = rd.one("haemoglobin")
+    assert {"NR-MULTI", "NR-CRITICAL"} <= rd.codes(hb)          # 5.6 g/dL would be critical (< 7.0)
+    shown = " ".join([*rd.out.warnings, hb.review_reason or ""] + list((hb.parsed_payload or {}).get("warnings") or []))
+    assert "11.8" in shown and "5.6" in shown
+
+
+# ── N15: administrative lines ───────────────────────────────────────────────────────────────────────────────────
+
+def _n15_pdf(tmp_path):
+    lines = grid(XS4, [HDR4, ["Hemoglobin", "14.2", "g/dL", "13.0-17.0"], ["Sodium", "139", "mmol/L", "135-145"],
+                       ["Potassium", "4.2", "mmol/L", "3.5-5.1"]], y0=100)
+    lines += [text_line(700, "For queries call 1800-000-0123"), text_line(714, "Turnaround time 4 hrs"),
+              text_line(728, "Accreditation Cert. No. FA-1234"),
+              text_line(742, "12 Example Road, Fictional Town 560001"), text_line(790, "Page 1 of 1")]
+    return write_pdf(tmp_path / "n15.pdf", [lines])
+
+
+@pytest.mark.usefixtures("p3_offline")
+def test_a_n15_administrative_lines_are_neither_rows_nor_unread_lines(tmp_path):
+    rd = read(_n15_pdf(tmp_path), "male", 45)
+    assert len(rd.rows) == 3 and not rd.unread, rd.unread_text()
+
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T14", "no row is certain before the review triggers are calibrated (M6 ready)")
+def test_a_n15_a_normal_report_with_footers_is_ready(tmp_path):
+    assert read(_n15_pdf(tmp_path), "male", 45).ready()
+
+
+# ── N16: printed flag with a one-sided range ────────────────────────────────────────────────────────────────────
+
+@pytest.mark.usefixtures("p3_offline")
+def test_a_n16a_hba1c_7_8_h_against_a_one_sided_range_is_high_and_agrees(tmp_path):
+    rd = read(write_pdf(tmp_path / "n16a.pdf", [[text_line(100, "HbA1c 7.8 H <5.7 % of total Hgb")]]), "male", 50)
+    row = rd.one("hba1c")
+    assert row.prelim_flag == "HIGH" and row.ref_low is None and row.ref_high == 5.7
+    assert "NR-FLAG" not in rd.codes(row)
+
+
+@pytest.mark.usefixtures("p3_offline")
+@p3_xfail("T11", "a printed H on a normal value against a one-sided range is not flagged as a conflict")
+def test_a_n16b_a_printed_h_that_conflicts_with_the_computed_normal_needs_review(tmp_path):
+    rd = read(write_pdf(tmp_path / "n16b.pdf", [[text_line(100, "HbA1c 5.2 H <5.7 %")]]), "male", 50)
+    row = rd.one("hba1c")
+    assert row.prelim_flag == "NORMAL" and "NR-FLAG" in rd.codes(row) and row.needs_review
