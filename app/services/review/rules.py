@@ -7,8 +7,9 @@ UNKNOWN or CRITICAL_* needs review; a row without a code does not; the reason is
 
 The preliminary flag feeds ONLY these triggers and the internal ``prelim_flag`` column; it is never shown (S1).
 
-NR-CRITICAL ("Looks critical — please verify") fires when the preliminary flag is CRITICAL_* or when a blood value
-lies beyond a review-only Table C critical limit the engine may not have (``REVIEW_CRITICAL``, P2 review F2).
+NR-CRITICAL ("Looks critical — please verify") fires when the preliminary flag is CRITICAL_*, when a blood value lies
+beyond a review-only Table C critical limit the engine may not have (``REVIEW_CRITICAL``, P2 review F2), or when one
+reading of an ambiguous row would be critical (P2 review F7).
 """
 
 from __future__ import annotations
@@ -16,9 +17,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional, Sequence
 
-from app.services.lab_engine.analytes import REGISTRY
+from app.services.lab_engine.analytes import REGISTRY, match_analyte
 from app.services.lab_engine.evaluate import NON_BLOOD_SPECIMENS
 from app.services.lab_engine.models import ScoredRow
+from app.services.lab_engine.units import canonical_critical, resolve_unit
 
 OCR_CONFIDENCE_THRESHOLD = 0.90          # FR-1.3
 MARKED_PCT = 50.0                        # the engine's HIGH severity: more than 50 % beyond the bound
@@ -147,13 +149,37 @@ def _review_critical(r: ScoredRow) -> bool:
             and beyond_review_critical(r.analyte_key, r.value, r.qualifier) is not None)
 
 
+def _ambiguous_critical(r: ScoredRow) -> bool:
+    """An ambiguous row one reading of which would be critical (F7): one of several candidate values on the line, or
+    a bare "pH" read as a blood pH. The candidates are converted exactly as the engine converts them for its own
+    "would be CRITICAL" warning; each is judged by the engine's limits and by ``REVIEW_CRITICAL``."""
+    p = r.parsed
+    if not _blood(r):
+        return False
+    if p.candidates:
+        analyte = REGISTRY.get(r.analyte_key) if r.analyte_key else None
+        if analyte is None or analyte.generic:
+            return False
+        values = []
+        for cand in p.candidates:
+            res = resolve_unit(analyte, p.unit, cand, p.ref_low, p.ref_high)
+            if res.ok:
+                values.append(res.fn(cand) if res.fn else cand)
+    elif r.value_type == "ambiguous" and r.value is not None and getattr(match_analyte(p.name), "key", None) == "ph_unspecified":
+        analyte, values = REGISTRY["blood_ph"], [r.value]
+    else:
+        return False
+    return any(canonical_critical(analyte, v) is not None or beyond_review_critical(analyte.key, v) is not None
+               for v in values)
+
+
 def review_verdict(r: ScoredRow, ctx: Optional[RowContext] = None) -> ReviewVerdict:
     ctx = ctx or RowContext()
     p = r.parsed
     found: dict[str, str] = {}
     numeric = r.value_type in _NUMERIC_TYPES and r.value is not None
 
-    if r.flag.startswith("CRITICAL") or _review_critical(r):
+    if r.flag.startswith("CRITICAL") or _review_critical(r) or _ambiguous_critical(r):
         found["NR-CRITICAL"] = CRITICAL_REASON
 
     if p.candidates or p.ambiguity or r.value_type == "ambiguous":

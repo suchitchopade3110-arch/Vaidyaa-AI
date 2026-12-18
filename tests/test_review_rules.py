@@ -258,3 +258,80 @@ def test_rr25_invariants_over_the_golden_samples(monkeypatch):
             if r.prelim_flag == "UNKNOWN" or (r.prelim_flag or "").startswith("CRITICAL"):
                 assert r.needs_review, (pdf.name, r.name_raw, r.prelim_flag)
     assert total > 60           # three non-trivial reports (39 + ...): the property is checked on real rows
+
+
+# ── P2 review F7: a possible critical on an ambiguous line is shown before confirm ─────────────────────────────
+# An ambiguous row is UNKNOWN, so NR-CRITICAL never fired from the flag, and the engine's own "would be CRITICAL"
+# warning was dropped because NR-MULTI "explains" warnings (T20 L3). The chip must say "Looks critical" whenever one
+# reading of the line would be critical, by the engine's limits or by Table C, and keep the candidate hint.
+
+LOOKS_CRITICAL = "Looks critical — please verify"
+
+
+def test_rr28_two_values_one_of_them_critical_shows_looks_critical_and_keeps_the_hint():
+    """The review's reproduction: potassium 4.2 and 6.9 before the unit; 6.9 is above Table C's 6.0-6.5 guard band
+    (and the engine's 6.0 limit), so one reading is critical. Choosing 4.2 would confirm a normal K."""
+    _, r, v = one("Serum Potassium 4.2 6.9 mmol/L 3.5 - 5.1")
+    assert r.value_type == "ambiguous" and r.flag == "UNKNOWN", "precondition: no value was chosen"
+    assert v.codes == ["NR-CRITICAL", "NR-MULTI"]
+    assert v.reasons == [LOOKS_CRITICAL, "Two values on this line (2 candidates)"]
+
+
+def test_rr29_two_values_neither_critical_has_only_the_candidate_hint():
+    assert codes("Serum Potassium 4.2 4.4 mmol/L 3.5 - 5.1") == ["NR-MULTI"]       # both inside 3.5-5.1
+
+
+def test_rr30_candidate_beyond_table_c_where_the_engine_has_no_limit():
+    """pCO2 82 mmHg is above Table C's 60-70 guard band; the engine has no pCO2 limit, so its warning is silent."""
+    assert not REGISTRY["pco2"].criticals, "precondition: no engine pCO2 limit"
+    assert codes("ARTERIAL BLOOD GAS\npCO2 40 82 mmHg 35 - 45")[:2] == ["NR-CRITICAL", "NR-MULTI"]
+    assert "NR-CRITICAL" not in codes("ARTERIAL BLOOD GAS\npCO2 40 52 mmHg 35 - 45")  # 52: HIGH, not critical
+
+
+def test_rr31_candidates_are_converted_as_the_engine_converts_them():
+    """Haemoglobin 215 g/L is 21.5 g/dL, above Table C's 21.0; 150 g/L is 15.0 g/dL."""
+    assert codes("Haemoglobin 140 215 g/L 130 - 170")[:2] == ["NR-CRITICAL", "NR-MULTI"]
+    assert "NR-CRITICAL" not in codes("Haemoglobin 140 150 g/L 130 - 170")
+
+
+@pytest.mark.parametrize("value, critical", [
+    ("7.05", True),     # below Table C's 7.15 and the engine's 7.2: critical if the specimen is blood
+    ("7.18", True),     # inside Table C's 7.15-7.25 guard band but below the engine's 7.2 (what its warning says)
+    ("7.40", False),    # a normal blood pH
+])
+def test_rr32_bare_ph_without_specimen_or_range_that_would_be_a_critical_blood_ph(value, critical):
+    """A bare "pH" with no blood-gas or urine context and no range is not scored (it could be urine); the engine warns
+    "it would be a critical blood pH if the specimen is blood". That reading must reach the chip."""
+    _, r, v = one(f"pH {value}")
+    assert r.value_type == "ambiguous" and r.analyte_key is None, "precondition: specimen undecidable"
+    assert ("NR-CRITICAL" in v.codes) is critical, v.codes
+    assert v.needs_review
+
+
+def test_rr33_non_blood_candidates_never_look_critical():
+    """S5: on a fluid specimen the blood analyte is dropped by the floor, so neither the engine's limits nor Table C
+    apply to the candidates."""
+    p = ParsedRow(name="Serum Potassium", candidates=[4.2, 6.9], unit="mmol/L", ambiguity="2 values", specimen="fluid")
+    r = analyze_lab_rows([p], "male", 45).rows[0]
+    v = review_verdict(r, RowContext())
+    assert "NR-MULTI" in v.codes and "NR-CRITICAL" not in v.codes
+
+
+def test_rr34_extracted_two_value_line_carries_looks_critical(monkeypatch, tmp_path):
+    canvas = pytest.importorskip("reportlab.pdfgen.canvas")
+    from app.services import ocr_service
+    from app.services.review.extract import extract_report
+
+    monkeypatch.setattr(ocr_service, "ocr_image", lambda image: [])
+    pdf = tmp_path / "f7.pdf"
+    c = canvas.Canvas(str(pdf))
+    for i, line in enumerate(["BIOCHEMISTRY", "Serum Potassium 4.2 6.9 mmol/L 3.5 - 5.1",
+                              "Serum Sodium 139 mmol/L 135 - 145"]):
+        c.drawString(60, 780 - 16 * i, line)
+    c.save()
+    out = extract_report(str(pdf), "lab", "male", 45)
+    by = {r.name_raw: r for r in out.rows if r.kind == "row"}
+    k = by["Serum Potassium"]
+    assert k.prelim_flag == "UNKNOWN" and k.review_codes[:2] == ["NR-CRITICAL", "NR-MULTI"]
+    assert k.review_reason.startswith(LOOKS_CRITICAL)
+    assert by["Serum Sodium"].review_codes == []
