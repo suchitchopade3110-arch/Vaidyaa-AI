@@ -211,3 +211,122 @@ def test_document_layout_without_matching_pages_keeps_lines_but_no_geometry():
     doc = DocumentLayout.build("pdf", "x 1\ny 2", ["different"], [None])
     assert [p.text for p in doc.physical] == ["x 1", "y 2"] and all(p.line is None for p in doc.physical)
     assert doc.locate([0, 1]).bbox is None
+
+
+# ── P3 T04: visual lines (plans/P3.md section 4.1, LY-P3-01..08) ─────────────────────────────────────────────────
+# Expectations are hand-derived from how a table is printed, never read from the code's output.
+
+from app.services.review.layout import build_visual_lines  # noqa: E402
+
+
+def _w(text, x0, y0, x1=None, y1=None, conf=1.0):
+    """A word box: 9 pt text is about 10 pt tall; width 5 pt per character unless given."""
+    return (text, (x0, y0, x1 if x1 is not None else x0 + 5.0 * len(text), y1 if y1 is not None else y0 + 10.0), conf)
+
+
+def test_ly_p3_01_one_printed_table_row_is_one_line_with_three_space_cell_breaks():
+    # "Hemoglobin | 14.2 | g/dL | 13.0 - 17.0" printed at x = 40 / 200 / 260 / 330; "13.0 - 17.0" is one cell
+    toks = [_w("Hemoglobin", 40, 100), _w("14.2", 200, 100), _w("g/dL", 260, 100), _w("13.0", 330, 100),
+            _w("-", 355, 100, 360), _w("17.0", 365, 100)]
+    lines = build_visual_lines(toks, page=1, unit="pt")
+    assert len(lines) == 1
+    assert lines[0].text == "Hemoglobin   14.2   g/dL   13.0 - 17.0"
+    assert [c.text for c in lines[0].cells] == ["Hemoglobin", "14.2", "g/dL", "13.0 - 17.0"]
+
+
+def test_ly_p3_02_baseline_jitter_inside_a_row_never_merges_adjacent_rows():
+    # row pitch 12 pt (text 10 pt tall); words of one row differ by 1 pt in y
+    toks = [_w("Na", 40, 100), _w("139", 200, 101), _w("K", 40, 112), _w("4.2", 200, 111), _w("Cl", 40, 124),
+            _w("101", 200, 125)]
+    lines = build_visual_lines(toks, page=1, unit="pt")
+    assert [ln.text for ln in lines] == ["Na   139", "K   4.2", "Cl   101"]
+
+
+def test_ly_p3_03_a_raised_superscript_stays_in_its_cell_and_line():
+    # "x10" with a raised "3" 6 pt higher (a separate, smaller text object): one cell "x10³", then "/uL"
+    toks = [_w("WBC", 40, 100), _w("x10", 200, 100), _w("3", 215, 95, 220, 103), _w("/uL", 222, 100),
+            _w("7.2", 300, 100)]
+    lines = build_visual_lines(toks, page=1, unit="pt", attach_superscripts=True)
+    assert len(lines) == 1
+    assert [c.text for c in lines[0].cells][1].startswith("x10³")
+    assert lines[0].text.split("   ")[0] == "WBC" and lines[0].text.split("   ")[-1] == "7.2"
+
+
+def test_ly_p3_04_two_tables_side_by_side_are_one_line_with_cells_in_x_order():
+    left = [_w("Hb", 40, 100), _w("14.2", 120, 100)]
+    right = [_w("Na", 320, 100), _w("139", 400, 100)]
+    lines = build_visual_lines(right + left, page=1, unit="pt")
+    assert len(lines) == 1
+    assert [c.text for c in lines[0].cells] == ["Hb", "14.2", "Na", "139"]
+
+
+def test_ly_p3_05_a_rotated_native_page_gives_boxes_in_displayed_space(tmp_path):
+    canvas = pytest.importorskip("reportlab.pdfgen.canvas")
+    src = tmp_path / "plain.pdf"
+    c = canvas.Canvas(str(src))
+    c.setFont("Helvetica", 12)
+    c.drawString(60, 700, "Sodium")
+    c.drawString(200, 700, "139")
+    c.drawString(60, 680, "Potassium")
+    c.drawString(200, 680, "4.2")
+    c.save()
+    doc = fitz.open(str(src))
+    doc[0].set_rotation(90)
+    rot = tmp_path / "rot.pdf"
+    doc.save(str(rot))
+    doc.close()
+    d = fitz.open(str(rot))
+    layout = ocr_service._native_page_layout(1, d[0])
+    # displayed page is landscape; both printed rows are still two visual lines, each with its two cells
+    assert layout.width > layout.height and layout.rotation == 90
+    assert sorted(ln.text.replace("   ", " ") for ln in layout.lines) == ["Potassium 4.2", "Sodium 139"]
+    for ln in layout.lines:
+        x0, y0, x1, y1 = ln.bbox
+        assert 0 <= x0 < x1 <= layout.width and 0 <= y0 < y1 <= layout.height
+    d.close()
+
+
+def _tilted_box(text, x, y, w, h, deg):
+    """A PaddleOCR-style 4-point polygon of a box whose top-left corner is (x, y), tilted by ``deg`` about it."""
+    import math
+
+    t = math.radians(deg)
+    pts = [(0, 0), (w, 0), (w, h), (0, h)]
+    quad = [[x + px * math.cos(t) - py * math.sin(t), y + px * math.sin(t) + py * math.cos(t)] for px, py in pts]
+    return {"text": text, "confidence": 0.98, "bbox": quad}
+
+
+def test_ly_p3_06_ocr_boxes_of_a_page_skewed_two_degrees_group_into_the_printed_rows():
+    # three printed rows 40 px apart, name at x=40 and value at x=1000; at 2 degrees the right end is
+    # 960 * tan(2 deg) = 33 px lower than the left end, which is almost a whole row pitch
+    boxes = []
+    rows = [("Sodium", "139"), ("Potassium", "4.2"), ("Chloride", "101")]
+    for i, (name, val) in enumerate(rows):
+        y = 100 + 40 * i
+        boxes.append(_tilted_box(name, 40, y, 120, 24, 2.0))
+        boxes.append(_tilted_box(val, 1000, y, 60, 24, 2.0))
+    text = ocr_service.lines_from_boxes(boxes)
+    assert [ln.split("   ") for ln in text.splitlines()] == [["Sodium", "139"], ["Potassium", "4.2"],
+                                                              ["Chloride", "101"]]
+
+
+def test_ly_p3_07_row_bbox_is_the_union_of_its_boxes_in_the_input_frame_even_when_skewed():
+    boxes = [_tilted_box("Sodium", 40, 100, 120, 24, 2.0), _tilted_box("139", 1000, 100, 60, 24, 2.0)]
+    page = ocr_service._ocr_page_layout(1, boxes, width=1200.0, height=900.0, unit="px", scale=1.0)
+    assert len(page.lines) == 1
+    xs = [p[0] for b in boxes for p in b["bbox"]]
+    ys = [p[1] for b in boxes for p in b["bbox"]]
+    assert page.lines[0].bbox == pytest.approx((min(xs), min(ys), max(xs), max(ys)))
+
+
+def test_ly_p3_08_physical_line_i_is_visual_line_i_even_for_identical_texts():
+    from app.services.review.layout import PageLayout
+
+    toks = [_w("Total", 40, 100), _w("5", 200, 100), _w("Total", 40, 120), _w("5", 200, 120)]
+    lines = build_visual_lines(toks, page=1, unit="pt")
+    page = PageLayout(1, 595.0, 842.0, "pt", "text", lines=list(lines))
+    text = "\n".join(ln.text for ln in lines)
+    doc = DocumentLayout.build("pdf", text, [text], [page])
+    assert [p.line for p in doc.physical] == list(lines)
+    assert doc.physical[1].line is lines[1]           # the second "Total   5" is the second line, not the first
+    assert doc.locate([1]).bbox == lines[1].bbox

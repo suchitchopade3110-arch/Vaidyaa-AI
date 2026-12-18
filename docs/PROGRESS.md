@@ -75,3 +75,11 @@ and may need re-fetching (`HF_HUB_OFFLINE=0`, see DECISIONS).
 - Full-run headline (native; M1 target <=0.5%, M2 =100%): dev M1 18.46% M2 81.19%; test M1 15.79% M2 70.27%; heldout M1 18.30% M2 71.11% (aggregate). M7 review burden ~94% (P3 tuning target). rot90 M2 0%.
 - Known P3 inputs: engine has no critical limits for Hb-high, pCO2, pO2, HCO3 (M2_post < M2); rows never read (omissions) are the dominant M2 misses; photo/rot90 accuracy; INR limit.
 - Deferred: stuck-job sweep scheduling (no Celery beat; P6); NR-WARNING reason drop (L3); extraction retries (L4); PDF "CSV row N" (L5).
+
+## P3 progress (plans/P3.md section 8; last green task first)
+
+| Task | State |
+|---|---|
+| T01 scaffolding, T02 eval detail/audit/re-baseline #0, T03 Appendix A xfails | done |
+| T04 visual lines for native and OCR pages | done: dev native E1-equivalent 4214 correct / 301 omissions (done-when >= 4100 / <= 400); M11 native p95 12.4 s |
+| T05 table model | in progress |

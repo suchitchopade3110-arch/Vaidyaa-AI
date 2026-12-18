@@ -10,7 +10,7 @@ import cv2
 import fitz
 import numpy as np
 
-from app.services.review.layout import LayoutLine, LayoutToken, PageLayout, union_bbox
+from app.services.review.layout import PageLayout
 from app.utils.retry import with_retry
 
 _ocr_engine = None
@@ -100,41 +100,39 @@ class OcrLineGroup:
     boxes: list[OcrBox]
 
 
-def group_ocr_boxes(ocr_lines: list[dict[str, Any]]) -> list[OcrLineGroup]:
-    """Group PaddleOCR boxes into reading-order lines (the logic ``lines_from_boxes`` always used).
+def _ocr_visual_lines(ocr_lines: list[dict[str, Any]], *, page: int = 1):
+    """Visual lines (plans/P3.md 4.1) of PaddleOCR boxes in the input pixel frame, plus the boxes of every line.
 
-    Boxes are grouped into rows by vertical centre, ordered left to right, and a wide horizontal gap is kept as
-    three spaces (a column break the lab tokenizer can use). Items without a bbox are skipped."""
-    boxes = []
+    Skew is estimated from the 4-point polygons and removed before grouping (the boxes themselves stay where
+    they are). A gap over two median heights is a column break, as it always was for OCR text."""
+    from app.services.review.layout import build_visual_lines, estimate_skew_deg
+
+    boxes: list[OcrBox] = []
+    quads: list[Any] = []
     for item in ocr_lines:
         bbox = item.get("bbox")
         if not bbox:
             continue
         xs = [float(pt[0]) for pt in bbox]
         ys = [float(pt[1]) for pt in bbox]
-        ob = OcrBox(item["text"], float(item.get("confidence", 1.0)), min(xs), min(ys), max(xs), max(ys))
-        boxes.append((min(xs), max(xs), (min(ys) + max(ys)) / 2.0, max(ys) - min(ys), item["text"], ob))
+        boxes.append(OcrBox(item["text"], float(item.get("confidence", 1.0)), min(xs), min(ys), max(xs), max(ys)))
+        quads.append(bbox if len(bbox) == 4 else None)
     if not boxes:
-        return []
+        return [], []
+    skew = estimate_skew_deg([q for q in quads if q is not None])
+    lines = build_visual_lines([(b.text, (b.x0, b.y0, b.x1, b.y1), b.conf) for b in boxes], page=page, unit="px",
+                               skew_deg=skew, cell_gap=2.0)
+    return lines, boxes
 
-    heights = sorted(b[3] for b in boxes if b[3] > 0) or [10.0]
-    median_h = heights[len(heights) // 2]
-    rows: list[list[tuple]] = []
-    for box in sorted(boxes, key=lambda b: b[2]):
-        if rows and abs(box[2] - (sum(b[2] for b in rows[-1]) / len(rows[-1]))) <= median_h * 0.5:
-            rows[-1].append(box)
-        else:
-            rows.append([box])
 
-    out: list[OcrLineGroup] = []
-    for row in rows:
-        row.sort(key=lambda b: b[0])
-        parts = [row[0][4]]
-        for prev, cur in zip(row, row[1:]):
-            gap = cur[0] - prev[1]
-            parts.append(("   " if gap > median_h * 2.0 else " ") + cur[4])
-        out.append(OcrLineGroup("".join(parts), [b[5] for b in row]))
-    return out
+def group_ocr_boxes(ocr_lines: list[dict[str, Any]]) -> list[OcrLineGroup]:
+    """Group PaddleOCR boxes into reading-order lines (visual lines, skew-aware).
+
+    Boxes are grouped into rows by vertical centre (after removing the page's skew), ordered left to right, and a
+    wide horizontal gap is kept as three spaces (a column break the lab tokenizer can use). Items without a bbox
+    are skipped."""
+    lines, boxes = _ocr_visual_lines(ocr_lines)
+    return [OcrLineGroup(ln.text, [boxes[i] for i in ln.source_idx]) for ln in lines]
 
 
 def lines_from_boxes(ocr_lines: list[dict[str, Any]]) -> str:
@@ -151,38 +149,35 @@ def lines_from_boxes(ocr_lines: list[dict[str, Any]]) -> str:
 
 def _ocr_page_layout(n: int, ocr_lines: list[dict[str, Any]], *, width: float, height: float, unit: str,
                      scale: float, rotation: int = 0) -> PageLayout:
-    """PageLayout from OCR boxes; ``scale`` converts box pixels to the layout unit (72/dpi for PDF pages)."""
-    lines: list[LayoutLine] = []
-    for g in group_ocr_boxes(ocr_lines):
-        toks = [LayoutToken(b.text, (b.x0 * scale, b.y0 * scale, b.x1 * scale, b.y1 * scale), b.conf)
-                for b in g.boxes]
-        bbox = union_bbox(t.bbox for t in toks)
-        if bbox is not None:
-            lines.append(LayoutLine(g.text, bbox, toks))
-    return PageLayout(n=n, width=width, height=height, unit=unit, method="ocr", rotation=rotation, lines=lines)
+    """PageLayout from OCR boxes; ``scale`` converts box pixels to the layout unit (72/dpi for PDF pages).
+
+    The lines are the same visual lines the page text is built from, so physical line i is layout line i."""
+    lines, _boxes = _ocr_visual_lines(ocr_lines, page=n)
+    out = [ln.scaled(scale) if scale != 1.0 else ln for ln in lines]
+    return PageLayout(n=n, width=width, height=height, unit=unit, method="ocr", rotation=rotation, lines=out)
 
 
 def _native_page_layout(n: int, page: Any) -> PageLayout:
-    """PageLayout from PyMuPDF word boxes, in displayed-page points (rotation applied)."""
+    """PageLayout from PyMuPDF word boxes, in displayed-page points (rotation applied), as visual lines."""
     import fitz
+
+    from app.services.review.layout import build_visual_lines
 
     rot = int(page.rotation or 0)
     matrix = page.rotation_matrix if rot else None
-    groups: dict[tuple[int, int], list[tuple[float, float, float, float, str]]] = {}
-    for x0, y0, x1, y1, word, block, line, _wn in page.get_text("words"):
-        rect = fitz.Rect(x0, y0, x1, y1)
-        if matrix is not None:
-            rect = rect * matrix
+    # lines are grouped in the page's own (unrotated) text frame, where a printed row is horizontal; only the
+    # resulting boxes are mapped to the displayed page (rotation applied)
+    tokens = [(str(w[4]), (w[0], w[1], w[2], w[3]), 1.0) for w in page.get_text("words")]
+    lines = build_visual_lines(tokens, page=n, unit="pt", cell_gap=1.0, attach_superscripts=True)
+    if matrix is not None:
+        def to_display(b: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+            rect = fitz.Rect(*b) * matrix
             rect.normalize()
-        groups.setdefault((block, line), []).append((rect.x0, rect.y0, rect.x1, rect.y1, str(word)))
-    lines: list[LayoutLine] = []
-    for words in groups.values():
-        toks = [LayoutToken(w[4], (w[0], w[1], w[2], w[3]), 1.0) for w in words]
-        bbox = union_bbox(t.bbox for t in toks)
-        if bbox is not None:
-            lines.append(LayoutLine(" ".join(t.text for t in toks), bbox, toks))
+            return (rect.x0, rect.y0, rect.x1, rect.y1)
+
+        lines = [ln.mapped(to_display) for ln in lines]
     return PageLayout(n=n, width=float(page.rect.width), height=float(page.rect.height), unit="pt",
-                      method="text", rotation=rot, lines=lines)
+                      method="text", rotation=rot, lines=list(lines))
 
 
 def extract_text_from_pdf(pdf_path: str | Path | bytes, dpi: int = 200) -> dict[str, Any]:
@@ -193,7 +188,8 @@ def extract_text_from_pdf(pdf_path: str | Path | bytes, dpi: int = 200) -> dict[
 
     try:
         for page_num, page in enumerate(doc, start=1):
-            native_text = page.get_text("text").strip()
+            native_layout = _native_page_layout(page_num, page)
+            native_text = "\n".join(ln.text for ln in native_layout.lines).strip()
             pix = page.get_pixmap(matrix=fitz.Matrix(dpi / 72, dpi / 72))
             img = cv2.imdecode(np.frombuffer(pix.tobytes("png"), dtype=np.uint8), cv2.IMREAD_COLOR)
             ocr_lines = ocr_image(preprocess_image(img))
@@ -203,7 +199,7 @@ def extract_text_from_pdf(pdf_path: str | Path | bytes, dpi: int = 200) -> dict[
             use_native = bool(native_text) and len(native_text) > len(ocr_text) * 0.8
             page_text = native_text if use_native else ocr_text
             if use_native:
-                layout = _native_page_layout(page_num, page)
+                layout = native_layout
             else:
                 layout = _ocr_page_layout(page_num, ocr_lines, width=float(page.rect.width),
                                           height=float(page.rect.height), unit="pt", scale=72.0 / dpi,
