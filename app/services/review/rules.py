@@ -6,6 +6,9 @@ Reason texts never contain codes. Invariants (tested): every unread line and eve
 UNKNOWN or CRITICAL_* needs review; a row without a code does not; the reason is non-empty iff review is needed.
 
 The preliminary flag feeds ONLY these triggers and the internal ``prelim_flag`` column; it is never shown (S1).
+
+NR-CRITICAL ("Looks critical — please verify") fires when the preliminary flag is CRITICAL_* or when a blood value
+lies beyond a review-only Table C critical limit the engine may not have (``REVIEW_CRITICAL``, P2 review F2).
 """
 
 from __future__ import annotations
@@ -14,10 +17,55 @@ from dataclasses import dataclass, field
 from typing import Optional, Sequence
 
 from app.services.lab_engine.analytes import REGISTRY
+from app.services.lab_engine.evaluate import NON_BLOOD_SPECIMENS
 from app.services.lab_engine.models import ScoredRow
 
 OCR_CONFIDENCE_THRESHOLD = 0.90          # FR-1.3
 MARKED_PCT = 50.0                        # the engine's HIGH severity: more than 50 % beyond the bound
+
+# Review-only critical limits (P2 review F2; S3). NR-MARKED (more than 50 % beyond the bound) misses criticals the
+# engine has no registry limit for: haemoglobin 21.5 g/dL is +26 % above 17.0, haematocrit 62 % is +24 % above 50,
+# pCO2 71 mmHg is +58 % but pCO2/pO2/bicarbonate have no engine limit at all. Any blood-specimen value beyond one of
+# these limits needs review ("Looks critical — please verify") whatever the engine's own limits say. The engine is
+# unchanged: its flag, alerts and headline after confirm still come from its registry only.
+#
+# Derivation: Table C of the eval (tools/eval/critical_table.py; Kost GJ, JAMA 1990;263:704-7, guard bands from
+# later surveys, Dighe 2006 and CAP Q-Probes). A value is critical when it lies BELOW the lower guard band's lower
+# edge or ABOVE the upper guard band's upper edge (Table C's ``critical_direction``), i.e. critical under every
+# reasonable institutional policy; the band interiors are institution-dependent and left to the engine's own limits.
+# Limits are strict (a value AT a limit is not critical), as in Table C. Each limit is in the ENGINE's canonical unit
+# for that analyte (the unit of ``ScoredRow.value`` after the engine's conversion): counts are per uL, so Table C's
+# 10^3/uL limits are x 1000. app/ never imports tools/; tests/test_review_critical_table.py asserts that this table
+# equals Table C for every analyte both cover, so the two cannot drift.
+# Haematocrit is not in Table C's critical list (Table C caps generated haematocrit at 22-57 % so that no corpus
+# value is critical); its limits are Kost 1990's mean US institutional limits, < 18 % and > 61 %.
+REVIEW_CRITICAL: dict[str, tuple[Optional[float], Optional[float]]] = {
+    # key: (critical below, critical above), engine canonical unit
+    "potassium": (2.5, 6.5),                  # mmol/L
+    "sodium": (118.0, 160.0),                 # mmol/L
+    "glucose_fasting": (40.0, 500.0),         # mg/dL ("any blood glucose" limits)
+    "glucose_pp": (40.0, 500.0),
+    "glucose_random": (40.0, 500.0),
+    "glucose_unspecified": (40.0, 500.0),
+    "calcium": (6.0, 13.5),                   # mg/dL
+    "ionized_calcium": (0.75, 1.65),          # mmol/L
+    "magnesium": (0.9, 5.0),                  # mg/dL
+    "phosphorus": (0.9, None),                # mg/dL (no high critical)
+    "hemoglobin": (6.0, 21.0),                # g/dL
+    "hematocrit": (18.0, 61.0),               # % (Kost 1990 means; not in Table C, see above)
+    "wbc": (1000.0, 50000.0),                 # /uL (Table C 1.0 and 50 x10^3/uL)
+    "neutrophils_abs": (500.0, None),         # /uL (Table C 0.5 x10^3/uL)
+    "platelets": (20000.0, 1000000.0),        # /uL (Table C 20 and 1000 x10^3/uL)
+    "inr": (None, 5.0),
+    "blood_ph": (7.15, 7.65),
+    "pco2": (15.0, 70.0),                     # mmHg
+    "po2": (40.0, None),                      # mmHg (no high critical)
+    "bicarbonate": (10.0, 45.0),              # mmol/L
+    "creatinine": (None, 10.0),               # mg/dL
+    "hs_troponin_t": (None, 100.0),           # ng/L
+    "troponin_i": (None, 0.5),                # ng/mL
+}
+CRITICAL_REASON = "Looks critical — please verify"
 
 PRIORITY = (
     "NR-CRITICAL", "NR-UNREAD", "NR-MULTI", "NR-UNIT", "NR-RANGE10", "NR-MARKED", "NR-FLAG", "NR-OCR",
@@ -69,14 +117,44 @@ def unread_verdict() -> ReviewVerdict:
     return ReviewVerdict(["NR-UNREAD"], ["Line could not be read — add it as a result or dismiss it"])
 
 
+def beyond_review_critical(analyte_key: Optional[str], value: Optional[float],
+                           qualifier: Optional[str] = None) -> Optional[str]:
+    """'below' or 'above' when ``value`` (in the engine's canonical unit for ``analyte_key``) lies beyond a review-only
+    critical limit (``REVIEW_CRITICAL``), else None. A qualifier is read as the engine reads it for its own limits:
+    "<x" is surely below a limit only when x <= the limit, ">x" surely above only when x >= it."""
+    limits = REVIEW_CRITICAL.get(analyte_key or "")
+    if limits is None or value is None:
+        return None
+    below, above = limits
+    if below is not None and qualifier not in (">", ">="):
+        if value <= below if qualifier == "<" else value < below:
+            return "below"
+    if above is not None and qualifier not in ("<", "<="):
+        if value >= above if qualifier == ">" else value > above:
+            return "above"
+    return None
+
+
+def _blood(r: ScoredRow) -> bool:
+    """S5: blood criticals never apply to urine, CSF, fluid or other specimens (an unknown specimen may be blood)."""
+    return (r.parsed.specimen or "") not in NON_BLOOD_SPECIMENS
+
+
+def _review_critical(r: ScoredRow) -> bool:
+    """A numeric blood row whose value is beyond a review-only critical limit (F2). Only values the engine expressed
+    in its canonical unit qualify: a ``unit_mismatch`` value is in an unconvertible unit (NR-UNIT covers it, S6)."""
+    return (r.value_type in ("numeric", "qualified") and r.value is not None and _blood(r)
+            and beyond_review_critical(r.analyte_key, r.value, r.qualifier) is not None)
+
+
 def review_verdict(r: ScoredRow, ctx: Optional[RowContext] = None) -> ReviewVerdict:
     ctx = ctx or RowContext()
     p = r.parsed
     found: dict[str, str] = {}
     numeric = r.value_type in _NUMERIC_TYPES and r.value is not None
 
-    if r.flag.startswith("CRITICAL"):
-        found["NR-CRITICAL"] = "Looks critical — please verify"
+    if r.flag.startswith("CRITICAL") or _review_critical(r):
+        found["NR-CRITICAL"] = CRITICAL_REASON
 
     if p.candidates or p.ambiguity or r.value_type == "ambiguous":
         n = len(p.candidates or [])
