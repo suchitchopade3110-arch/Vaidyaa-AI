@@ -151,3 +151,65 @@ def test_ui_st_08_dashboard_review_queue():
     assert "review_queue" in src and "review_queue_total" in src
     assert "onNavigate('report', { reviewJobId" in src
     assert "Awaiting review: {queueTotal}" in src
+
+
+# ── the patient-facing QR preview page (P2 review F1: markup sinks beyond the PDF) ──────────────────────────────
+
+PREVIEW_SAFE_INTERPOLATIONS = {
+    "urgency",                              # one of URGENCY_CLASSES, never the server's string
+    "urgency.replace('_', ' ')",
+    "confidence",                           # a finite number clamped to 0-100
+    "finding.abnormal ? '▲' : '✓'",
+    "findings",                             # the joined output of findingHtml (escaped there)
+}
+
+
+def test_ui_st_11_qr_preview_page_builds_html_only_from_escaped_values():
+    src = _read("report-preview.html")
+    # innerHTML is assigned only from the page's own builders
+    assigned = re.findall(r"\.innerHTML\s*=\s*([^;]+);", src)
+    assert sorted(a.strip() for a in assigned) == ["errorHtml(message)", "previewHtml(data)"], assigned
+    assert "insertAdjacentHTML" not in src and "outerHTML" not in src and "document.write" not in src
+    for fn in ("function errorHtml(", "function findingHtml(", "function previewHtml("):
+        body = _block(src, fn)
+        for expr in re.findall(r"\$\{([^}]*)\}", body):
+            expr = expr.strip()
+            assert expr.startswith("esc(") or expr in PREVIEW_SAFE_INTERPOLATIONS, (fn, expr)
+    assert re.search(r"const URGENCY_CLASSES = \['routine', 'follow_up', 'urgent'\];", src)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_ui_st_12_qr_preview_page_renders_hostile_report_text_inertly():
+    src = _read("report-preview.html")
+    hostile = {
+        "patient_name": "<img src=x onerror=alert(1)>",
+        "report_type": "lab<script>alert(2)</script>",
+        "report_date": "not a date <b>",
+        "urgency_flag": 'urgent" onmouseover="alert(3)',
+        "confidence": "50<svg>",
+        "disclaimer": "<a href='https://x.invalid'>Consult</a>",
+        "expires_at": "<i>soon",
+        "key_findings": [{"name": "Na<K ratio", "value": "<b>32", "unit": "&amp;", "abnormal": True,
+                          "reference_range": "</div><script>alert(4)</script>"}],
+    }
+    code = "\n".join([
+        _block(src, "function formatDate("),
+        _block(src, "function esc("),
+        re.search(r"const URGENCY_CLASSES = [^\n]*", src).group(0),
+        _block(src, "function errorHtml("),
+        _block(src, "function findingHtml("),
+        _block(src, "function previewHtml("),
+        f"const data = {json.dumps(hostile)};",
+        "process.stdout.write(JSON.stringify({html: previewHtml(data), err: errorHtml('<img src=y onerror=alert(5)>')}));",
+    ])
+    out = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True, timeout=30).stdout)
+    html, err = out["html"], out["err"]
+    for tag in ("<img", "<script", "<svg", "<a ", "<b>", "<i>", "onmouseover="):
+        assert tag not in html and tag not in err, tag
+    for literal in ("&lt;img src=x onerror=alert(1)&gt;", "LAB&lt;SCRIPT&gt;ALERT(2)&lt;/SCRIPT&gt;",
+                    "Na&lt;K ratio", "&lt;b&gt;32", "&amp;amp;", "&lt;/div&gt;&lt;script&gt;alert(4)&lt;/script&gt;",
+                    "&lt;a href=&#39;https://x.invalid&#39;&gt;Consult&lt;/a&gt;", "&lt;i&gt;soon"):
+        assert literal in html, literal
+    assert '<span class="badge routine">routine</span>' in html          # an unknown urgency falls back
+    assert "<strong>0%</strong>" in html and "width:0%" in html          # a non-numeric confidence is 0
+    assert "&lt;img src=y onerror=alert(5)&gt;" in err

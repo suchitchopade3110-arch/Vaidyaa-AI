@@ -72,9 +72,65 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
 }
 
+// Every value from the server is TEXT (P2 review F1). Test names, values, units and ranges come from a report and a
+// clinician's edits and may contain "<" or "&"; esc() makes them inert before any innerHTML. Only this page's own
+// markup is ever parsed.
+function esc(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+const URGENCY_CLASSES = ['routine', 'follow_up', 'urgent'];
+
+function errorHtml(message) {
+  return `<h1>Access denied</h1><p>${esc(message)}</p><p class="small">QR codes expire after 30 minutes and the PDF download is single use.</p>`;
+}
+
+function findingHtml(finding) {
+  return `
+      <div class="finding">
+        <div class="mark">${finding.abnormal ? '▲' : '✓'}</div>
+        <div>
+          <strong>${esc(finding.name || 'Finding')}</strong>: ${esc(finding.value)} ${esc(finding.unit)}
+          <div class="reference">Reference: ${esc(finding.reference_range || '-')}</div>
+        </div>
+      </div>
+    `;
+}
+
+function previewHtml(data) {
+  const urgency = URGENCY_CLASSES.includes(data.urgency_flag) ? data.urgency_flag : 'routine';
+  const raw = Number(data.confidence || 0);
+  const confidence = Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 0;
+  const findings = (data.key_findings || []).map(findingHtml).join('') || '<p class="meta">No significant findings extracted.</p>';
+  return `
+      <div class="header">
+        <div>
+          <div class="eyebrow">VaidyaAI Report</div>
+          <h1>${esc(data.patient_name || 'Patient')}</h1>
+          <div class="meta">${esc(String(data.report_type || 'Report').toUpperCase())} · ${esc(formatDate(data.report_date))}</div>
+        </div>
+        <span class="badge ${urgency}">${urgency.replace('_', ' ')}</span>
+      </div>
+
+      <div class="confidence">
+        <div class="confidence-row"><span>AI confidence</span><strong>${confidence}%</strong></div>
+        <div class="bar"><div class="fill" style="width:${confidence}%"></div></div>
+      </div>
+
+      <div class="section-title">Key findings</div>
+      ${findings}
+
+      <div class="disclaimer">${esc(data.disclaimer || 'AI-assisted analysis. NOT a medical diagnosis.')}</div>
+      <button id="download" type="button">Download full PDF</button>
+      <div class="small">Expires at ${esc(formatDate(data.expires_at))} · PDF download can be used once</div>
+    `;
+}
+
 function renderError(message) {
   app.className = 'card center error';
-  app.innerHTML = `<h1>Access denied</h1><p>${message}</p><p class="small">QR codes expire after 30 minutes and the PDF download is single use.</p>`;
+  app.innerHTML = errorHtml(message);
 }
 
 async function loadPreview() {
@@ -88,41 +144,8 @@ async function loadPreview() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || data.error?.message || 'Invalid or expired QR code.');
 
-    const urgency = data.urgency_flag || 'routine';
-    const confidence = Math.max(0, Math.min(100, Number(data.confidence || 0)));
-    const findings = (data.key_findings || []).map((finding) => `
-      <div class="finding">
-        <div class="mark">${finding.abnormal ? '▲' : '✓'}</div>
-        <div>
-          <strong>${finding.name || 'Finding'}</strong>: ${finding.value || ''} ${finding.unit || ''}
-          <div class="reference">Reference: ${finding.reference_range || '-'}</div>
-        </div>
-      </div>
-    `).join('') || '<p class="meta">No significant findings extracted.</p>';
-
     app.className = 'card';
-    app.innerHTML = `
-      <div class="header">
-        <div>
-          <div class="eyebrow">VaidyaAI Report</div>
-          <h1>${data.patient_name || 'Patient'}</h1>
-          <div class="meta">${String(data.report_type || 'Report').toUpperCase()} · ${formatDate(data.report_date)}</div>
-        </div>
-        <span class="badge ${urgency}">${urgency.replace('_', ' ')}</span>
-      </div>
-
-      <div class="confidence">
-        <div class="confidence-row"><span>AI confidence</span><strong>${confidence}%</strong></div>
-        <div class="bar"><div class="fill" style="width:${confidence}%"></div></div>
-      </div>
-
-      <div class="section-title">Key findings</div>
-      ${findings}
-
-      <div class="disclaimer">${data.disclaimer || 'AI-assisted analysis. NOT a medical diagnosis.'}</div>
-      <button id="download">Download full PDF</button>
-      <div class="small">Expires at ${formatDate(data.expires_at)} · PDF download can be used once</div>
-    `;
+    app.innerHTML = previewHtml(data);
 
     document.getElementById('download').addEventListener('click', async (event) => {
       const button = event.currentTarget;

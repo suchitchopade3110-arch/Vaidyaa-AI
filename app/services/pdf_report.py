@@ -7,6 +7,7 @@ import io
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from xml.sax.saxutils import escape as _xml_escape
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
@@ -49,6 +50,19 @@ LOGO_PATH = ROOT / "ui" / "assets" / "vaidyaa-logo.jpeg"
 
 def _hex(color: colors.Color) -> str:
     return f"#{color.hexval()[2:]}"
+
+
+def _esc(value: Any, limit: int | None = None) -> str:
+    """A dynamic value as plain text inside reportlab ``Paragraph`` markup (P2 review F1).
+
+    Paragraph parses its text as XML-like markup, so a confirmed test name such as ``Na<K ratio`` raised (a 500 on the
+    PDF route and on every QR download of a signed report) and ``<a href=...>`` put a live link into the patient PDF.
+    Truncate first (an entity is never cut in half), then escape ``&``, ``<``, ``>`` and ``"``: the text prints
+    literally and can never open a tag. Every value that does not come from this module goes through here."""
+    text = "" if value is None else str(value)
+    if limit is not None:
+        text = text[:limit]
+    return _xml_escape(text, {'"': "&quot;"})
 
 
 def _logo_reader() -> ImageReader | None:
@@ -320,7 +334,7 @@ def generate_report_pdf(report_data: dict, signed: bool = True) -> bytes:
             [
                 Paragraph('<font color="#FFFFFF"><b>VAIDYAAI REPORT</b></font>', styles["Small"]),
                 Paragraph(
-                    f'<font color="#FFFFFF"><b>{report_type}</b></font>',
+                    f'<font color="#FFFFFF"><b>{_esc(report_type)}</b></font>',
                     ParagraphStyle("Badge", fontName="Helvetica-Bold", fontSize=9, alignment=TA_RIGHT, textColor=WHITE),
                 ),
             ]
@@ -341,8 +355,8 @@ def generate_report_pdf(report_data: dict, signed: bool = True) -> bytes:
     story.append(header)
     story.append(Spacer(1, 5))
     patient = report_data.get("patient_name") or report_data.get("patient_id") or "Patient"
-    story.append(Paragraph(str(patient), styles["PatientName"]))
-    story.append(Paragraph(f'<font color="#6B7280">REPORT&nbsp;&nbsp;·&nbsp;&nbsp;{_format_date(report_data.get("generated_at"))}</font>', styles["Small"]))
+    story.append(Paragraph(_esc(patient), styles["PatientName"]))
+    story.append(Paragraph(f'<font color="#6B7280">REPORT&nbsp;&nbsp;·&nbsp;&nbsp;{_esc(_format_date(report_data.get("generated_at")))}</font>', styles["Small"]))
     story.append(Spacer(1, 6))
 
     confidence = _to_percent(report_data.get("confidence_score") or report_data.get("confidence") or report_data.get("risk_score"))
@@ -374,10 +388,10 @@ def generate_report_pdf(report_data: dict, signed: bool = True) -> bytes:
             card = Table(
                 [
                     [
-                        Paragraph(f'<font color="#111827"><b>{label}</b></font>', styles["Body"]),
-                        Paragraph(f'<font color="{_hex(color)}">{severity}</font>', ParagraphStyle("Severity", fontName="Helvetica-Bold", fontSize=8, alignment=TA_RIGHT, leading=12)),
+                        Paragraph(f'<font color="#111827"><b>{_esc(label)}</b></font>', styles["Body"]),
+                        Paragraph(f'<font color="{_hex(color)}">{_esc(severity)}</font>', ParagraphStyle("Severity", fontName="Helvetica-Bold", fontSize=8, alignment=TA_RIGHT, leading=12)),
                     ],
-                    [Paragraph(f"{detection:.0f}%  {str(note)[:120]}".strip(), styles["Small"]), Paragraph("", styles["Small"])],
+                    [Paragraph(f"{detection:.0f}%  {_esc(note, 120)}".strip(), styles["Small"]), Paragraph("", styles["Small"])],
                 ],
                 colWidths=[100 * mm, 65 * mm],
             )
@@ -412,8 +426,9 @@ def generate_report_pdf(report_data: dict, signed: bool = True) -> bytes:
                 )
             )
             story.append(Spacer(1, 8))
-        except Exception as exc:
-            story.append(Paragraph(f"GradCAM image unavailable: {exc}", styles["Small"]))
+        except Exception:
+            # no exception text in a patient-facing document (S10)
+            story.append(Paragraph("GradCAM image unavailable.", styles["Small"]))
 
     risk = _to_percent(report_data.get("risk_score"))
     if not is_image and risk > 0:
@@ -424,7 +439,7 @@ def generate_report_pdf(report_data: dict, signed: bool = True) -> bytes:
                 [
                     Paragraph(f'<font color="{_hex(risk_color)}"><b>Risk Score: {risk:.0f} / 100</b></font>', styles["Body"]),
                     Paragraph(
-                        f'<font color="{_hex(risk_color)}"><b>Category: {str(report_data.get("risk_label") or "").replace("_", " ").title()}</b></font>',
+                        f'<font color="{_hex(risk_color)}"><b>Category: {_esc(str(report_data.get("risk_label") or "").replace("_", " ").title())}</b></font>',
                         ParagraphStyle("RiskCat", fontName="Helvetica-Bold", fontSize=9, alignment=TA_RIGHT, leading=13),
                     ),
                 ]
@@ -454,11 +469,11 @@ def generate_report_pdf(report_data: dict, signed: bool = True) -> bytes:
             unit = value.get("unit", "")
             rows.append(
                 [
-                    Paragraph(str(name)[:40], styles["Small"]),
-                    Paragraph(f"{result} {unit}".strip()[:30], styles["Small"]),
-                    Paragraph(str(value.get("reference", "--"))[:30], styles["Small"]),
-                    Paragraph(f'<font color="{_hex(_flag_color(flag))}"><b>{str(flag).replace("_", " ")}</b></font>', styles["Small"]),
-                    Paragraph(_source_label(value), styles["Small"]),
+                    Paragraph(_esc(name, 40), styles["Small"]),
+                    Paragraph(_esc(f"{result} {unit}".strip(), 30), styles["Small"]),
+                    Paragraph(_esc(value.get("reference", "--"), 30), styles["Small"]),
+                    Paragraph(f'<font color="{_hex(_flag_color(flag))}"><b>{_esc(str(flag).replace("_", " "))}</b></font>', styles["Small"]),
+                    Paragraph(_esc(_source_label(value)), styles["Small"]),
                 ]
             )
         table = Table(rows, colWidths=[50 * mm, 34 * mm, 40 * mm, 20 * mm, 26 * mm])
@@ -485,10 +500,10 @@ def generate_report_pdf(report_data: dict, signed: bool = True) -> bytes:
             severity = anomaly.get("severity") or anomaly.get("flag") or ""
             color = _severity_color(severity)
             text = (
-                f'<b><font color="{_hex(color)}">{field}</font></b>: '
-                f'{anomaly.get("value", "")} {anomaly.get("unit", "")} '
-                f'(ref: {anomaly.get("reference", anomaly.get("reference_range", "--"))}) - '
-                f'{anomaly.get("explanation") or anomaly.get("clinical_meaning") or severity}'
+                f'<b><font color="{_hex(color)}">{_esc(field)}</font></b>: '
+                f'{_esc(anomaly.get("value", ""))} {_esc(anomaly.get("unit", ""))} '
+                f'(ref: {_esc(anomaly.get("reference", anomaly.get("reference_range", "--")))}) - '
+                f'{_esc(anomaly.get("explanation") or anomaly.get("clinical_meaning") or severity)}'
             )
             story.append(Paragraph(text, styles["Body"]))
         story.append(Spacer(1, 8))
@@ -498,7 +513,7 @@ def generate_report_pdf(report_data: dict, signed: bool = True) -> bytes:
         story.append(Paragraph("SHAP FEATURE IMPORTANCE", styles["SectionTitle"]))
         rows = [[Paragraph('<font color="#FFFFFF"><b>Feature</b></font>', styles["Small"]), Paragraph('<font color="#FFFFFF"><b>Importance</b></font>', styles["Small"])]]
         for feature, value in sorted(shap.items(), key=lambda item: -abs(float(item[1]))):
-            rows.append([Paragraph(str(feature), styles["Small"]), Paragraph(f"{float(value):.3f}", styles["Small"])])
+            rows.append([Paragraph(_esc(feature), styles["Small"]), Paragraph(f"{float(value):.3f}", styles["Small"])])
         table = Table(rows, colWidths=[100 * mm, 65 * mm])
         table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), PRIMARY), ("ROWBACKGROUNDS", (0, 1), (-1, -1), [WHITE, LIGHT_BG]), ("GRID", (0, 0), (-1, -1), 0.3, BORDER), ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3), ("LEFTPADDING", (0, 0), (-1, -1), 5)]))
         story.append(table)
@@ -507,7 +522,7 @@ def generate_report_pdf(report_data: dict, signed: bool = True) -> bytes:
     explanation = report_data.get("explanation") or report_data.get("plain_language_summary") or ""
     if explanation:
         story.append(Paragraph("AI CLINICAL INTERPRETATION", styles["SectionTitle"]))
-        box = Table([[Paragraph(str(explanation)[:1800], styles["Body"])]], colWidths=[165 * mm])
+        box = Table([[Paragraph(_esc(explanation, 1800), styles["Body"])]], colWidths=[165 * mm])
         box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), SUBTLE), ("BOX", (0, 0), (-1, -1), 0.8, PRIMARY), ("LINEBEFORE", (0, 0), (0, -1), 3, PRIMARY), ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8), ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 10)]))
         story.append(box)
         story.append(Spacer(1, 8))
@@ -525,12 +540,12 @@ def generate_report_pdf(report_data: dict, signed: bool = True) -> bytes:
         for index, source in enumerate(sources[:8], 1):
             title = source.get("title") or source.get("source") or source.get("text", "")
             url = source.get("url", "")
-            snippet = source.get("text", "")[:120] if source.get("title") else ""
-            cell = [Paragraph(f"<b>{str(title)[:90]}</b>", styles["Small"])]
+            snippet = str(source.get("text", ""))[:120] if source.get("title") else ""
+            cell = [Paragraph(f"<b>{_esc(title, 90)}</b>", styles["Small"])]
             if url:
-                cell.append(Paragraph(str(url)[:120], styles["Small"]))
+                cell.append(Paragraph(_esc(url, 120), styles["Small"]))
             if snippet:
-                cell.append(Paragraph(snippet, styles["Small"]))
+                cell.append(Paragraph(_esc(snippet), styles["Small"]))
             score = source.get("score")
             rows.append([Paragraph(f"[{index}]", styles["Small"]), cell, Paragraph(f"{float(score):.2f}" if score is not None else "-", styles["Small"])])
         table = Table(rows, colWidths=[10 * mm, 138 * mm, 17 * mm])
@@ -549,7 +564,7 @@ def generate_report_pdf(report_data: dict, signed: bool = True) -> bytes:
 
     story.append(HRFlowable(width="100%", thickness=0.6, color=BORDER))
     story.append(Spacer(1, 4))
-    story.append(Paragraph(MEDICAL_DISCLAIMER, styles["Disclaimer"]))
+    story.append(Paragraph(_esc(MEDICAL_DISCLAIMER), styles["Disclaimer"]))
 
     doc.build(story)
     buf.seek(0)

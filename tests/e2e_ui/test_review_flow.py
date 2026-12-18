@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 import pytest
 
 from tests.e2e_ui.conftest import (
+    BASE_URL,
     EXTRACT_TIMEOUT_S,
     PASSWORD,
     SCORE_TIMEOUT_S,
@@ -447,4 +448,37 @@ def test_ui_06_accessibility_at_360px(open_ui, stack_api):
     width = page.evaluate("() => document.documentElement.clientWidth")
     assert box and box["x"] >= 0 and box["x"] + box["width"] <= width, (box, width)
     assert_no_horizontal_scroll(page, "result with a tooltip open")
+    ui.assert_clean()
+
+
+# ── UI-08: the patient-facing QR preview page shows report text as text (P2 review F1) ─────────────────────────────
+
+
+def test_ui_08_qr_preview_page_renders_markup_in_report_text_inertly(open_ui):
+    """Names, values, units and ranges are clinician-editable; the unauthenticated preview page put them into
+    innerHTML. The preview API's answer is replaced here by a hostile one (the page is what is under test)."""
+    import json
+
+    expect = _expect()
+    ui = open_ui(390, 844)
+    page = ui.page
+    hostile = {
+        "report_id": "00000000-0000-0000-0000-000000000000", "patient_name": "<img src=x onerror=\"window.__xss=1\">",
+        "report_type": "lab", "report_date": None, "urgency_flag": "urgent\" onmouseover=\"window.__xss=2",
+        "confidence": 50, "download_token": "t", "expires_at": None, "disclaimer": "AI-assisted analysis.",
+        "key_findings": [{"name": "Na<K ratio", "value": "<b>32</b>", "unit": "mmol/L", "abnormal": True,
+                          "reference_range": "<script>window.__xss=3</script>"}],
+    }
+    page.route(f"{BASE_URL}/reports/preview?**",
+               lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(hostile)))
+    page.goto(f"{BASE_URL}/ui/report-preview.html?token=fictional")
+    heading = page.get_by_role("heading", level=1)
+    expect(heading).to_have_text(hostile["patient_name"])
+    finding = page.locator(".finding")
+    expect(finding).to_contain_text("Na<K ratio")
+    expect(finding).to_contain_text("<b>32</b>")
+    expect(finding).to_contain_text("<script>window.__xss=3</script>")
+    assert page.evaluate("() => document.querySelectorAll('#app img, #app script, #app b, #app svg').length") == 0
+    assert page.evaluate("() => window.__xss === undefined")
+    expect(page.locator(".badge")).to_have_class("badge routine")
     ui.assert_clean()
