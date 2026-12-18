@@ -223,3 +223,62 @@ One line per decision: date · decision · reason.
 - 2026-12-18 · **P2 review F7 (LOW): a possible critical on an ambiguous line is shown before confirm (`rules._ambiguous_critical`).** An ambiguous row is UNKNOWN, so NR-CRITICAL never fired from its flag, and the engine's "6.9 would be CRITICAL ... verify urgently" warning was dropped because NR-MULTI is in the "explained" set (T20 L3). NR-CRITICAL ("Looks critical — please verify") now fires when any candidate value of the line would be critical, each candidate converted exactly as the engine converts it for its own warning (`resolve_unit`) and judged by the engine's priority-1 limits (`canonical_critical`, what the warning says) or by `REVIEW_CRITICAL` (F2); the same holds for a bare "pH" with no blood-gas/urine context and no range, which the engine leaves unscored with "it would be a critical blood pH if the specimen is blood" (read as blood pH). NR-MULTI and its candidate hint stay. Never on urine/CSF/fluid/other rows (S5). It is computed, not parsed from the warning text. needs_review cannot change (NR-MULTI already fires on every such row), so no gated metric can move: the final `make eval` ratchet passes against the F2 baseline with identical counts. Tests RR-28..34 (`tests/test_review_rules.py`): the review's K 4.2/6.9 reproduction (codes `[NR-CRITICAL, NR-MULTI]`, both reasons), a non-critical pair (NR-MULTI only), pCO2 40/82 (Table C only; the engine has no pCO2 limit), Hb 140/215 g/L (conversion), bare pH 7.05 and 7.18 (engine limit 7.2; 7.18 lies in Table C's guard band) vs 7.40, a fluid-specimen pair, and a native PDF through `extract_report`. The remaining part of L3 (the first non-critical warning's text only) stays open as logged at T20.
 - 2026-12-18 · **P2 review F8 (LOW): review-module coverage and dead code.** (a) `gate.require_confirmed_result_sync` removed: no production caller (the history reader and scorer use `CONFIRMED_REPORT_SQL`; its docstring named a worker caller that does not exist), and a second hand-written copy of the S1 gate is a risk, not a safety net; the agreement test now compares the async gate with `confirmed_report_clause` and `CONFIRMED_REPORT_SQL`. (b) New behaviour tests: `test_review_gate.py` (every refusal and its fixed message, stamp vs status, unparsable/superseded/missing stored result, newest row wins, the QR variant's single generic 403 for unsigned, unconfirmed, legacy, other-pipeline and unknown jobs), `test_review_pages.py` (scale policy, ETag inputs, page bounds, 4000 px cap, EXIF/text-chunk stripping, odd image modes, cache and its failure modes, no path in logs), `test_review_urine.py` (casts, cells, dipstick mapping, legacy proposals, never guessing a number from `12/hpf`). (c) Measurement: coverage by default loses every line after the first `await` of SQLAlchemy's greenlet-run async code, which is why store.py read 80%; with `concurrency = thread,greenlet` store.py is 95%, gate 100%, pages 100%, urine 100%, states 100%; other modules (thread mode) extract 94, layout 95, rows 99, scoring 90, specimen 98. The greenlet setting is not committed to pyproject: it forces the pure-Python tracer and made the golden-corpus tests several times slower. CI floor (38%) unchanged. · PRD section 10.
 - 2026-12-18 · **P2 review F2/F7, dev-split evidence and the final gate (not gated; dev only, heldout untouched):** dev profile, native and csv, the same code with the review table switched off in-process versus on: every count identical (native M1 1143/6192, M2 82/101, M2_post 65/101, M3 3420/7240, M4 17/6192, M4_post 0/6192, M5 181/227, M6 0/47, M7 6713/7039; csv M1 222/632, M2 12/12, M7 50/641), and with the table every dev native M2 miss (19) is an omitted row. Why M2 cannot see F2 in this corpus: M2 counts any review code, and with M7 at 94-95 % on native nearly every row is already in review for some reason; the dev haemoglobin-high criticals are D062 (omitted), D203 (printed HH, so the engine already says CRITICAL_HIGH) and D107 (Hb 22.1 g/dL, range 11.5-16.5, +34 %: before F2 its only code was NR-REASSEMBLED, "Rebuilt from separate cells", with F2 it leads with NR-CRITICAL "Looks critical — please verify"). F2's protection becomes measurable as P3 lowers the review burden; until then `tests/test_review_critical_table.py` pins it. Final gate after F7: `make eval` ratchet PASS against the F2 baseline with identical counts and diagnostics on every test rendering; judge digest `b238d892...` unchanged throughout. · Measured, not assumed.
+
+## P3 plan decisions (2026-12-18, from plans/P3.md §12)
+
+
+1. P3 reads native PDF pages as **visual lines** built from PyMuPDF word boxes (y-grouped, x-ordered, three-space
+   cell breaks), the same model as OCR lines; a physical line is a printed line; provenance is exact. · PyMuPDF text
+   order emits one cell per line and caused most native omissions, inventions and review noise (dev audit).
+2. The table model (header roles with fuzzy matching, panels, continuations, value choice by header) is part of the
+   text path; method/technology/lab cells are dropped before parsing (FR-2.2). · FR-2.1/2.2.
+3. The column parser is rewritten on header bands and is only a cross-check: disagreement keeps the text path and
+   sets NR-COLUMN; a column row may replace an unread line only; it never replaces the text path. · FR-2.1.
+4. NR-REASSEMBLED fires for rows built from ≥ 2 printed lines except method-only, labelled-option and
+   category-only (interpretive) continuations and complete labelled form blocks. · A single printed line is not a
+   split row; a labelled form associates fields by printed labels; the uncertain variants keep firing (tested).
+5. Release rules are accepted only after the dev certainty audit (released wrong ≤ 0.15 % of GT rows native/csv,
+   ≤ 0.5 % images; released inventions ≤ 0.05 %). · S2.
+6. Engine critical limits added/changed inside Table C guard bands from Kost 1990 means: Hb > 19.9 g/dL, Hct < 18/
+   > 61 %, pCO2 < 19/> 67 mmHg, pO2 < 43 mmHg, HCO3 < 10/> 40 mmol/L, INR > 4.5 (was 3.0). · S3, M2_post; INR 3.0
+   called therapeutic over-anticoagulation critical.
+7. No prelim CRITICAL from a missing unit unless the verdict is the same under every registered unit; otherwise
+   UNKNOWN + NR-UNIT + NR-CRITICAL (unit-candidate check). Two baseline tests change accordingly. · S6, FR-2.4, N4.
+8. Printed sex/age options that do not cover the known patient never fall back to the registry range: NR-RANGE-PART.
+   · S4.
+9. New review codes: NR-RANGE-PART, NR-TITRE, NR-ALIGN; NR-LEGACY-URINE retired with the legacy rows. · S2, FR-2.6,
+   FR-2.9.
+10. Urine rows come from the engine; legacy regex rows are no longer extracted; NER labels anchored to line starts.
+    · FR-2.9, N12.
+11. The 37 GT contract keys are added to the registry with clinically sourced ranges (or none); specimen variants
+    resolve from the section or the clinician's specimen; no urine/CSF analyte carries a critical. · FR-2.3, S5, P1
+    contract.
+12. Spot urine electrolytes without a printed range are UNKNOWN + NR-NORANGE (no universal reference range). ·
+    Patient-safe; never a serum interpretation.
+13. CSV header roles split camel case; unconsumed numeric cells raise a row warning (NR-WARNING) instead of a silent
+    registry fallback. · S4 (dev csv silent range errors).
+14. Images: orientation chosen among 0/90/270 (180 on low confidence) by OCR score with a margin; skew-aware line
+    grouping; photo quadrilateral warp and illumination normalisation; geometry always reported in the input frame.
+    · rot90 recall 0; photo silent swaps; AC-1.6.
+15. OCR post-correction maps only unit and flag tokens through a closed list; value digits are never changed. ·
+    Patient safety.
+16. Templates are structure-only (no lab names), accepted at confidence ≥ 0.80 with a 0.15 margin, never create an
+    analyte/unit/range, and can be disabled (`VAIDYA_TEMPLATES=off`); a template-off ablation keeps ≥ 97 % of
+    correct pairs. · Generic-first; heldout's unseen families.
+17. The P3 judge change is detail-only (review codes and evidence in dumps, `--dump-all`, template diagnostics);
+    counts identical; one re-baseline. · Visible re-baseline rule.
+18. The P3 gate is `targets` mode on the test split (all renderings, M1–M7 plus M2_post and M4_post), stricter than
+    the PRD row. · PRD §11.3/§11.4 and S3.
+19. Stopping-rule "improvement" = summed test-split M1 numerator strictly lower or summed M2 numerator strictly
+    higher than at the previous review round. · PRD §11.4 needs a measurable definition.
+20. Native pages are still OCR'd for the native-vs-OCR decision in P3 (unchanged); M11 is watched, not optimised. ·
+    Scope.
+21. In a value-role cell "< x"/"> x" is the value with its qualifier, never a range; the newest column's empty cell
+    never borrows an older value (unread line). · IN-D silent error class (`6.7 | > 5.8`).
+22. Name normalisation keeps exact token-set matching; method/assay qualifiers may be dropped, identity-changing
+    qualifiers (hs, direct/indirect/total, free, fasting/random/PP, ionized, absolute/%, urine/CSF/spot/24-hour)
+    never are; a leading flag token on the line is the row's printed flag. · Residual `name` errors without risking
+    analyte confusion.
+23. An unparsable printed range is never replaced by the registry range: no range, warning, NR-WARNING. · S4.
+24. A numeric done-when missed after the escalation path is recorded with the audit's causes and the iteration
+    proceeds; safety done-whens are never waived. · Resumability without weakening S2.
