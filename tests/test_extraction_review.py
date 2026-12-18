@@ -1012,7 +1012,7 @@ def test_sr08_history_reader_returns_only_confirmed_completed_non_superseded_rep
 
 
 def test_gate_and_list_predicate_agree_on_every_job_state(flow):
-    """``require_confirmed_result`` (async and sync) and ``confirmed_report_clause`` / ``CONFIRMED_REPORT_SQL``
+    """``require_confirmed_result`` and ``confirmed_report_clause`` / ``CONFIRMED_REPORT_SQL``
     say the same thing about each report row (the single definition of "a confirmed result")."""
     import psycopg2
     import psycopg2.extras
@@ -1057,16 +1057,11 @@ def test_gate_and_list_predicate_agree_on_every_job_state(flow):
     with psycopg2.connect(settings.SYNC_DATABASE_URL) as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             for name, job_id in cases.items():
-                try:
-                    gate.require_confirmed_result_sync(cur, job_id)
-                    sync_gated = True
-                except gate.GateRefusal:
-                    sync_gated = False
                 cur.execute(f"SELECT 1 FROM reports r WHERE r.celery_task_id = %s AND {gate.CONFIRMED_REPORT_SQL}",
                             (job_id,))
                 sql_listed = cur.fetchone() is not None
                 assert async_view[name] == (expected[name], expected[name]), name
-                assert (sync_gated, sql_listed) == (expected[name], expected[name]), name
+                assert sql_listed is expected[name], name
 
 
 # ── store transitions (CAS under the row lock) ─────────────────────────────────────────────────────────────

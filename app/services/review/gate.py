@@ -143,7 +143,7 @@ def confirmed_report_clause():
     )
 
 
-# ── sync (worker) ────────────────────────────────────────────────────────────
+# ── SQL form (worker) ────────────────────────────────────────────────────────
 
 # The same predicate in SQL, for psycopg2 queries over ``reports r``.
 CONFIRMED_REPORT_SQL = (
@@ -152,30 +152,3 @@ CONFIRMED_REPORT_SQL = (
     "WHERE gj.id = r.celery_task_id AND gj.pipeline = 'report' AND gj.status = 'completed' "
     "AND ge.confirmed_at IS NOT NULL)"
 )
-
-
-def require_confirmed_result_sync(cur, job_id: str) -> dict:
-    """psycopg2 twin of ``require_confirmed_result`` (``cur`` is any DB-API cursor)."""
-    cur.execute("SELECT pipeline, status FROM async_jobs WHERE id = %s", (str(job_id),))
-    row = cur.fetchone()
-    if row is None:
-        raise GateRefusal("RESULT_UNAVAILABLE")
-    pipeline, status = (row["pipeline"], row["status"]) if isinstance(row, dict) else (row[0], row[1])
-    if pipeline != REPORT_PIPELINE:
-        raise NotAReportJob(job_id)
-    _check_state(status)
-    cur.execute("SELECT confirmed_at FROM report_extractions WHERE job_id = %s", (str(job_id),))
-    ext = cur.fetchone()
-    confirmed_at = (ext["confirmed_at"] if isinstance(ext, dict) else ext[0]) if ext is not None else None
-    if confirmed_at is None:
-        raise GateRefusal("LEGACY_UNCONFIRMED")
-    cur.execute(
-        "SELECT analysis_result FROM reports WHERE celery_task_id = %s AND status = 'COMPLETED' "
-        "ORDER BY completed_at DESC NULLS LAST LIMIT 1",
-        (str(job_id),),
-    )
-    rep = cur.fetchone()
-    data = _as_dict((rep["analysis_result"] if isinstance(rep, dict) else rep[0]) if rep is not None else None)
-    if data is None:
-        raise GateRefusal("RESULT_UNAVAILABLE")
-    return data
