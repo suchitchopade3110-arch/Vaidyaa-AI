@@ -133,6 +133,18 @@ def test_rr15_cell_per_line_text_is_reassembled():
     assert compute_confidence("text", line_count=1) == 1.0
 
 
+def test_rr15b_ocr_row_rebuilt_from_two_lines_is_reassembled():
+    """T20 H1 (FR-1.3 "reassembly of a split row", plan 6.6 #13 has no origin condition). On a scan each OCR line
+    group is a physical line; a name group joined with the value group below it may pair cells from two printed
+    rows, so it needs review even when every token was read confidently (0.97 >= 0.90) and the value is normal
+    (K 4.2 inside 3.5-5.1)."""
+    _, _, v = one("Serum Potassium 4.2 mmol/L 3.5 - 5.1", ctx=RowContext(origin="ocr", ocr_min_conf=0.97, line_count=2))
+    assert v.codes == ["NR-REASSEMBLED"] and v.needs_review
+    _, _, v = one("Serum Potassium 4.2 mmol/L 3.5 - 5.1", ctx=RowContext(origin="ocr", ocr_min_conf=0.97, line_count=1))
+    assert v.codes == []                                    # the same row read from one line group is certain (RR-11)
+    assert compute_confidence("ocr", line_count=2, min_token_conf=0.97) == 0.97   # OCR keeps its token minimum (6.4)
+
+
 def test_rr16_unread_line_verdict():
     v = unread_verdict()
     assert v.codes == ["NR-UNREAD"] and v.needs_review and v.reason

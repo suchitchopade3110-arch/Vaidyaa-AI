@@ -1463,6 +1463,52 @@ def test_an_unread_line_converted_into_a_row_keeps_its_provenance_and_is_scored(
     assert ca["source_text"] == UNREAD_CALCIUM and ca["source_page"] == 1
 
 
+def test_h2_unitless_count_cannot_be_added_or_converted_without_a_unit(review):
+    """T20 H2 (S6). Total Leucocyte Count 7.2 with no unit is a normal count read as x10^3/uL and an impossible one
+    read as /uL; the engine assumes /uL for a unit-less count and raises "severe leukopenia". So the result must not
+    be added, or an unread line converted into it, without a unit; with the unit it is scored NORMAL (registry
+    4.0-11.0 x10^3/uL) and the all-normal N1 subset raises no alert."""
+    from app.services.lab_engine import analyze_lab_rows
+    from app.services.lab_engine.models import ParsedRow
+
+    pre = analyze_lab_rows([ParsedRow(name="Total Leucocyte Count", value=7.2, specimen="serum")], "male", 45).rows[0]
+    assert pre.flag == "CRITICAL_LOW" and "assumed" in pre.note           # precondition: the assumed unit
+    f = review
+    a = f.user()
+    job = f.uploaded(a, N1_CERTAIN + [UNREAD_CALCIUM])
+    revision = f.extraction(job, a)["revision"]
+    r = f.add_row(job, a, name_raw="Total Leucocyte Count", value_raw="7.2", specimen="serum")
+    assert r.status_code == 422 and _code(r) == "UNIT_REQUIRED", r.text
+    assert f.extraction(job, a)["revision"] == revision and len(f.rows(job)) == 6     # nothing was written
+    line = next(r for r in f.extraction(job, a)["rows"] if r["kind"] == "unread_line")
+    r = f.patch(job, line, a, name_raw="Total Leucocyte Count", value_raw="7.2", specimen="serum")
+    assert r.status_code == 422 and _code(r) == "UNIT_REQUIRED", r.text
+    potassium = next(r for r in f.extraction(job, a)["rows"] if r["name_raw"] == "Serum Potassium")
+    r = f.patch(job, potassium, a, unit_raw="")                            # clearing a printed unit is refused too
+    assert r.status_code == 422 and _code(r) == "UNIT_REQUIRED", r.text
+    r = f.patch(job, line, a, name_raw="Total Leucocyte Count", value_raw="7.2", unit_raw="x10^3/uL",
+                specimen="serum")
+    assert r.status_code == 200, r.text
+    assert f.confirm_api(job, a).status_code == 202
+    result = f.result(job, a)
+    tlc = next(v for v in result["lab_values"] if v["test"] == "Total Leucocyte Count")
+    assert tlc["flag"] == "NORMAL" and result["critical_alerts"] == []
+
+
+def test_m1_a_value_typed_with_its_unit_is_refused_and_the_row_is_unchanged(review):
+    """T20 M1. "6.9 mmol/L" in the value field used to become a word result: K scored UNKNOWN and no alert, although
+    6.9 mmol/L is above Table C's 6.0-6.5 guard band. The refusal names the field to use; the row is untouched."""
+    f = review
+    a = f.user()
+    job = f.uploaded(a, N1_CERTAIN)
+    k = next(r for r in f.extraction(job, a)["rows"] if r["name_raw"] == "Serum Potassium")
+    r = f.patch(job, k, a, value_raw="6.9 mmol/L")
+    assert r.status_code == 422 and _code(r) == "INVALID_VALUE", r.text
+    assert "number only" in r.json()["error"]["message"]
+    after = next(r for r in f.extraction(job, a)["rows"] if r["row_id"] == k["row_id"])
+    assert (after["value_raw"], after["version"], after["status"], after["edits"]) == ("4.2", k["version"], "pending", [])
+
+
 # ── AC-1.3: an edit changes the result ─────────────────────────────────────────────────────────────────────
 
 def test_ac13a_control_potassium_as_read_is_normal_and_nothing_is_critical(review):

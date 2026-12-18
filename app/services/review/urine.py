@@ -12,7 +12,7 @@ from typing import Any, Optional
 
 from app.services.lab_engine.models import ParsedRow
 from app.services.lab_engine.tokenizer import parse_range_text
-from app.services.review.rows import RowInputError, parse_value_input
+from app.services.review.rows import RowInputError, is_dipstick_grade, parse_value_input
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,8 @@ def legacy_to_parsed(row: dict[str, Any]) -> Optional[ParsedRow]:
     try:
         v = parse_value_input(str(raw_value))
         p.value, p.qualifier, p.text_value, p.result_range = v.value_num, v.qualifier, v.text_value, v.result_range
+        if v.text_value is not None and is_dipstick_grade(str(raw_value)):
+            p.text_value = str(raw_value).strip()     # as read: the reader's "1+" is shown as printed
     except RowInputError:
         p.text_value = str(raw_value).strip()
     ref = str(row.get("reference") or "").strip()

@@ -75,6 +75,29 @@ def test_rw08_invalid_values_are_422_with_a_code(bad):
     assert e.value.code == "INVALID_VALUE"
 
 
+@pytest.mark.parametrize("typed", ["6.9 mmol/L", "6.9 H", "6.9mmol/L", "<0.01 ng/mL", "12000 /cumm", "2-3 /hpf",
+                                   ".5 g"])
+def test_rw08b_a_number_with_text_after_it_is_refused_not_read_as_a_word(typed):
+    """T20 M1. Read as a word, "6.9 mmol/L" made a corrected potassium a result nobody understands (flag UNKNOWN, no
+    alert), although K 6.9 mmol/L is above Table C's 6.0-6.5 guard band, critical under every policy. The unit and
+    the flag have their own fields."""
+    with pytest.raises(RowInputError) as e:
+        parse_value_input(typed)
+    assert e.value.code == "INVALID_VALUE" and "number only" in e.value.message
+
+
+@pytest.mark.parametrize("typed, text", [("1+", "+"), ("2+", "++"), ("3 +", "+++"), ("4+", "++++"), ("+", "+"),
+                                         ("++", "++"), ("Trace", "Trace")])
+def test_rw08c_dipstick_grades_are_text(typed, text):
+    """T20 L7. A dipstick grade is a common urine result: 1+ .. 4+ is the same grade as + .. ++++ (one plus per
+    grade); the plus form is what the engine reads as a positive result."""
+    from app.services.lab_engine.tokenizer import qualitative_class
+
+    v = parse_value_input(typed)
+    assert (v.value_num, v.qualifier, v.text_value, v.value_raw) == (None, None, text, typed)
+    assert qualitative_class(v.text_value) == "POSITIVE"
+
+
 def test_empty_value_is_value_required():
     with pytest.raises(RowInputError) as e:
         parse_value_input("  ")
@@ -186,6 +209,30 @@ def test_rw13_acceptance_errors():
     assert acceptance_errors(_rd(value_num=None, text_value=None)) == ["VALUE_REQUIRED"]
     assert acceptance_errors(_rd(value_num=None, text_value="Reactive")) == []
     assert acceptance_errors(_rd(value_num=None, review_codes=["NR-UNIT"], specimen="unknown")) == ["VALUE_REQUIRED", "UNIT_REQUIRED"]
+
+
+def test_rw13b_a_number_for_a_test_with_a_unit_needs_the_unit_whoever_typed_it():
+    """T20 H2 (S6). The extractor's NR-UNIT code is not the only source: a row the clinician added, converted from
+    an unread line or stripped of its unit carries no NR-UNIT, yet the engine would assume a unit for it. Total
+    Leucocyte Count 7.2 is normal in x10^3/uL and impossible in /uL; the engine assumes /uL and calls it critical."""
+    from app.services.lab_engine.analytes import REGISTRY
+
+    pre = analyze_lab_rows([ParsedRow(name="Total Leucocyte Count", value=7.2, specimen="serum")], "male", 45).rows[0]
+    assert pre.analyte_key == "wbc" and pre.flag == "CRITICAL_LOW" and "assumed" in pre.note     # why it matters
+    assert REGISTRY["wbc"].unit and REGISTRY["potassium"].unit and not REGISTRY["inr"].unit      # registry facts
+    added = dict(origin="manual", status="added", review_codes=[])
+    assert acceptance_errors(_rd(analyte_key="wbc", unit_raw=None, **added)) == ["UNIT_REQUIRED"]
+    assert acceptance_errors(_rd(analyte_key="wbc", unit_raw="x10^3/uL", **added)) == []
+    converted = dict(review_codes=["NR-UNREAD"], status="edited")
+    assert acceptance_errors(_rd(analyte_key="wbc", unit_raw="", **converted)) == ["UNIT_REQUIRED"]
+    # an extracted potassium whose unit the clinician cleared: mmol/L is no longer printed anywhere
+    assert acceptance_errors(_rd(name_raw="Serum Potassium", analyte_key="potassium", value_num=6.9, unit_raw=None,
+                                 review_codes=[])) == ["UNIT_REQUIRED"]
+    # INR has no unit; a test the registry does not know (or a urine row after the S5 floor) is read as typed
+    assert acceptance_errors(_rd(name_raw="INR", analyte_key="inr", value_num=3.2, **added)) == []
+    assert acceptance_errors(_rd(name_raw="Urine Sodium", analyte_key=None, value_num=38.0, specimen="urine",
+                                 **added)) == []
+    assert acceptance_errors(_rd(analyte_key="wbc", value_num=None, text_value="Reactive", **added)) == []
 
 
 # The plan's 4.4 table, written out by hand: (kind, current) -> {requested: result}; absent = refused.

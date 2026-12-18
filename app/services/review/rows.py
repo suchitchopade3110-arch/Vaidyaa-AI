@@ -128,7 +128,13 @@ _NUMBER = re.compile(r"^(?P<q><=|>=|<|>|≤|≥)?\s*(?P<n>[+-]?(?:\d+(?:\.\d*)?|
 _NUMERICISH = re.compile(r"^[<>=≤≥\s]*[+-]?[\d.,]*\d[\d.,]*$")
 _RANGE = re.compile(r"^(?P<a>\d+(?:\.\d+)?)\s*-\s*(?P<b>\d+(?:\.\d+)?)$")
 _TITRE = re.compile(r"^1\s*:\s*\d+$")
+_GRADE = re.compile(r"^(?:(?P<n>[1-4])\s*\+|(?P<p>\+{1,4}))$")      # dipstick grade: 1+ .. 4+, + .. ++++
+_NUMERIC_LEAD = re.compile(r"^(?:<=|>=|<|>|≤|≥)?\s*[+-]?\.?\d")
 _MAX_ABS = 1e9
+
+
+def is_dipstick_grade(text: Any) -> bool:
+    return bool(_GRADE.match(("" if text is None else str(text)).strip()))
 
 
 def parse_value_input(text: Any) -> ValueInput:
@@ -154,6 +160,15 @@ def parse_value_input(text: Any) -> ValueInput:
         return ValueInput(raw, value_num=b, result_range=(a, b))
     if _TITRE.match(raw):
         return ValueInput(raw, text_value=re.sub(r"\s+", "", raw))
+    m = _GRADE.match(raw)
+    if m:
+        # 1+ .. 4+ is the same grade as + .. ++++; the engine reads the plus form
+        return ValueInput(raw, text_value=m.group("p") or "+" * int(m.group("n")))
+    if _NUMERIC_LEAD.match(raw):
+        # "6.9 mmol/L", "6.9 H": a number with text after it is not a word result. Read as text it would be scored
+        # as a result nobody understands, and a critical value would raise no alert.
+        raise RowInputError("INVALID_VALUE", "Enter the number only; put the unit in the Unit field and the flag "
+                                             "in the Flag field.")
     if re.search(r"[A-Za-z]", raw):
         return ValueInput(raw, text_value=raw)
     raise RowInputError("INVALID_VALUE", "That is not a result the system can read.")
@@ -277,11 +292,20 @@ def build_manual_row(*, name_raw: Any, value_raw: Any = UNSET, value: Optional[V
 # ── acceptance (S6 / S5 / S2) ────────────────────────────────────────────────
 
 def acceptance_errors(row: RowData) -> list[str]:
-    """Why this row may not be accepted as it stands (codes; empty = acceptable)."""
+    """Why this row may not be accepted as it stands (codes; empty = acceptable).
+
+    A unit is required when the extractor flagged NR-UNIT, and also whenever the row holds a number for an analyte
+    that has a unit (``rules.requires_unit``, the predicate NR-UNIT itself uses): a result the clinician added,
+    converted from an unread line, renamed or stripped of its unit is otherwise scored on an assumed unit (S6;
+    "WBC 7.2" with no unit would be scored as 7.2 /uL, a false critical)."""
+    from app.services.review.rules import requires_unit
+
     errors: list[str] = []
     if row.value_num is None and not (row.text_value or "").strip():
         errors.append("VALUE_REQUIRED")
-    if "NR-UNIT" in (row.review_codes or []) and not (row.unit_raw or "").strip():
+    needs_unit = "NR-UNIT" in (row.review_codes or []) or (
+        row.kind == "row" and row.value_num is not None and requires_unit(row.analyte_key))
+    if needs_unit and not (row.unit_raw or "").strip():
         errors.append("UNIT_REQUIRED")
     if "NR-SPECIMEN" in (row.review_codes or []) and row.specimen == "unknown":
         errors.append("SPECIMEN_REQUIRED")

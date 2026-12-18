@@ -58,8 +58,9 @@ def _critical_limit_in(analyte_key: Optional[str], direction: str) -> bool:
     return bool(a and any(c.direction == direction for c in a.criticals))
 
 
-def _requires_unit(analyte_key: Optional[str]) -> bool:
-    """A registry analyte whose result has a unit (not pH, specific gravity, INR, ratios, indices)."""
+def requires_unit(analyte_key: Optional[str]) -> bool:
+    """A registry analyte whose result has a unit (not pH, specific gravity, INR, ratios, indices). The same
+    predicate decides NR-UNIT here and UNIT_REQUIRED in ``rows.acceptance_errors`` (S6)."""
     a = REGISTRY.get(analyte_key) if analyte_key else None
     return bool(a and (a.unit or "").strip() and not a.generic)
 
@@ -84,7 +85,7 @@ def review_verdict(r: ScoredRow, ctx: Optional[RowContext] = None) -> ReviewVerd
 
     if numeric:
         unit_blank = not (p.unit or "").strip()
-        if unit_blank and _requires_unit(r.analyte_key):
+        if unit_blank and requires_unit(r.analyte_key):
             found["NR-UNIT"] = "Unit not printed"
         elif r.value_type == "unit_mismatch" or "not convertible" in (r.note or ""):
             found["NR-UNIT"] = "Unit not recognised"
@@ -120,7 +121,8 @@ def review_verdict(r: ScoredRow, ctx: Optional[RowContext] = None) -> ReviewVerd
 
     if ctx.origin == "column":
         found["NR-COLUMN"] = "Read from table columns — check the row"
-    if ctx.line_count >= 2 and ctx.origin == "text":
+    if ctx.line_count >= 2:
+        # any origin (FR-1.3): an OCR row is rebuilt from separate line groups exactly as a native one is from cells
         found["NR-REASSEMBLED"] = "Rebuilt from separate cells — check the values belong together"
     if ctx.origin == "legacy_urine":
         found["NR-LEGACY-URINE"] = "Read by the urinalysis reader — please verify"

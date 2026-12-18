@@ -797,7 +797,9 @@ async def edit_row(db: AsyncSession, job_id: str, row_id: Any, user_id: Any, *, 
 async def add_manual_row(db: AsyncSession, job_id: str, user_id: Any, fields: dict[str, Any]) -> RowWrite:
     """POST a clinician-added row (section 4.5) under the job row lock, in the caller's transaction.
 
-    The specimen is required (a urine value defaulted to serum could fire a serum critical, S5). The row is
+    The specimen is required (a urine value defaulted to serum could fire a serum critical, S5), and the row must
+    pass ``acceptance_errors`` like any row Confirm will score (a number for a unit-bearing test needs its unit,
+    S6). The row is
     ``kind=row, origin=manual, status=added, confidence=1.0, needs_review=false``, without provenance, appended at
     ``max(row_index) + 1``. Audit: one edit per non-null field (old NULL) plus ``status: NULL -> added`` (3.3)."""
     job = await _locked_report_job(db, job_id)
@@ -824,6 +826,9 @@ async def add_manual_row(db: AsyncSession, job_id: str, user_id: Any, fields: di
         source_bbox=None, source_text=None, origin="manual", status="added", parsed_payload=serialize_parsed(p),
         version=1,
     )
+    errors = acceptance_errors(row_data(row))          # an added row is scored at confirm: S6 applies (T20 H2)
+    if errors:
+        raise ReviewError(errors[0], status_code=422, message=ACCEPTANCE_MESSAGES[errors[0]])
     db.add(row)
     await db.flush()
     now = _now()
