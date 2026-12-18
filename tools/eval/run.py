@@ -347,17 +347,24 @@ def is_failure(rec: me.JobRecord) -> bool:
                 or c["crashes"] or rec.confirmed_headline != rec.gt_headline)
 
 
-def dump_failure(out_dir: pathlib.Path, rec: me.JobRecord) -> None:
-    """Per-job failure dump (dev and test only); the heldout guard is the choke point."""
+def dump_job(out_dir: pathlib.Path, rec: me.JobRecord) -> None:
+    """Per-job dump (dev and test only); the heldout guard is the choke point. The document carries the job's
+    review codes, origins and recorded evidence per pair, invention and unread line (P3 T02)."""
     hygiene.guard_per_report_output(rec.split)
-    doc = {"job_id": rec.job_id, "family": rec.family, "gt_headline": rec.gt_headline,
+    doc = {"job_id": rec.job_id, "split": rec.split, "rendering": rec.rendering, "family": rec.family,
+           "is_failure": is_failure(rec), "gt_headline": rec.gt_headline,
            "confirmed_headline": rec.confirmed_headline, "pre_review_headline": rec.pre_review_headline,
            "oracle_headline": rec.oracle_headline,
            "counts": {k: v for k, v in rec.counts.items() if not isinstance(v, dict) and v},
            "detail": rec.detail}
     path = out_dir / f"{rec.job_id.replace(':', '_')}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    report.atomic_write_text(path, json.dumps(doc, sort_keys=True, indent=2) + "\n")
+    report.atomic_write_text(path, json.dumps(doc, sort_keys=True, indent=2, default=str) + "\n")
+
+
+def dump_failure(out_dir: pathlib.Path, rec: me.JobRecord) -> None:
+    """Per-job failure dump (the ``--dump-failures`` form of ``dump_job``)."""
+    dump_job(out_dir, rec)
 
 
 # ---------------------------------------------------------------- worker pool
@@ -721,6 +728,8 @@ def run_parser() -> argparse.ArgumentParser:
     ap.add_argument("--no-materialize", action="store_true",
                     help="never generate corpus files; a missing file or stale manifest exits 2")
     ap.add_argument("--dump-failures", default=None, help="directory for per-job failure dumps (never heldout)")
+    ap.add_argument("--dump-all", default=None, help="directory for a dump of EVERY job (codes, origins, evidence; "
+                    "dev/test only, never heldout; input of tools.eval.audit)")
     ap.add_argument("--update-baseline", "--record-baseline", dest="update_baseline", action="store_true",
                     help="record this run as the baseline (needs a DECISIONS line)")
     _add_common(ap)
@@ -775,7 +784,8 @@ def run_main(argv: Sequence[str], *, adapter: Any = None, scorer: Any = None, or
     dump = args.dump_failures
     if dump is None and run["profile"] == "dev" and "heldout" not in run["splits"]:
         dump = str(cfg.EVAL_DIR / "failures" / "dev")
-    hygiene.check_cli(run["splits"], args.dump_failures, narrowing=run["narrowing"])  # before any work
+    hygiene.check_cli(run["splits"], args.dump_failures, narrowing=run["narrowing"],
+                      dump_all=args.dump_all)  # before any work
     gate_cfg = gate.load_config(args.gate_config)
     mode = resolve_gate_mode(args, run, gate_cfg)
     out_dir = pathlib.Path(args.out) if args.out else default_out(run["profile"])
@@ -805,12 +815,17 @@ def run_main(argv: Sequence[str], *, adapter: Any = None, scorer: Any = None, or
         jobs = apply_shard(all_jobs, run["shard"])
         check_files(split, jobs)
         tasks += jobs
-    out = execute(tasks, args, adapter=adapter, scorer=scorer, oracle=oracle, keep_records=bool(dump))
+    out = execute(tasks, args, adapter=adapter, scorer=scorer, oracle=oracle,
+                  keep_records=bool(dump or args.dump_all))
     if dump:
         d = pathlib.Path(dump)
         for rec in sorted(out.records, key=lambda r: r.job_id):
             if is_failure(rec):
                 dump_failure(d, rec)
+    if args.dump_all:
+        d = pathlib.Path(args.dump_all)
+        for rec in sorted(out.records, key=lambda r: r.job_id):
+            dump_job(d, rec)
     corpus = {s: corpus_doc(s, m) for s, m in manifests.items()}
     wall = time.perf_counter() - t0
     if not run["shard"]:

@@ -151,6 +151,14 @@ def _diag_section(split: str, rendering: str, d: Mapping[str, Any]) -> list[str]
              f"- Headline confusion (GT>confirmed): {_kv(d['headline_confusion'])}",
              f"- Pre-review confusion (GT>product): {_kv(d['pre_review_confusion'])}",
              f"- Job status: {_kv(d['status'])}"]
+    # P3 T02 diagnostics (absent in baselines recorded before T02, hence .get)
+    for label, key, limit in (("Matched pairs by review codes (ok|bad|codes)", "pairs_by_codes", 12),
+                              ("Invented rows by review codes", "invented_by_codes", 8),
+                              ("Template detection (GT template>detected)", "template_detection", 12),
+                              ("Matched pairs by detected template", "template_pairs", 12),
+                              ("Content rotation by job", "content_rotation", 6)):
+        if key in d:
+            lines.append(f"- {label}: {_kv(d[key], limit)}")
     fam = d["per_family_M3"]
     if fam:
         lines += ["", "| Family | M3 | Count |", "|---|---|---|"]

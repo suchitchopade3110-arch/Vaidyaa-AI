@@ -57,6 +57,8 @@ _SCALARS = (
 _BREAKDOWNS = (
     "crashes", "status", "field_ok", "family_m3", "signatures", "invented_by_decoy", "omitted_by_feature",
     "headline_confusion", "pre_review_confusion", "match_rules", "review_actions",
+    # P3 T02 diagnostics (counts only; never gated): review codes on pairs and inventions, template detection
+    "pairs_by_codes", "invented_by_codes", "template_detection", "template_pairs", "content_rotation",
 )
 
 
@@ -234,6 +236,48 @@ def _has_geometry(r: Any) -> bool:
     return field(r, "source_page") is not None and isinstance(b, (list, tuple)) and len(b) == 4
 
 
+def _codes(r: Any) -> list[str]:
+    """Sorted review codes of an extracted row (``review_reasons`` is a list of ``(code, text)``)."""
+    out = set()
+    for x in field(r, "review_reasons") or []:
+        code = x[0] if isinstance(x, (list, tuple)) else field(x, "code")
+        if code:
+            out.add(str(code))
+    return sorted(out)
+
+
+def _code_key(codes: Sequence[str]) -> str:
+    return "+".join(codes) or "none"
+
+
+def _evidence(r: Any) -> dict[str, Any] | None:
+    """The row's recorded review evidence as a plain dict (P3 ``RowEvidence``; None before the product has it)."""
+    ev = field(r, "evidence")
+    if ev is None:
+        return None
+    if isinstance(ev, Mapping):
+        return {str(k): ev[k] for k in sorted(ev)}
+    if hasattr(ev, "__dataclass_fields__"):
+        return {k: getattr(ev, k) for k in sorted(ev.__dataclass_fields__)}
+    return {"value": str(ev)}
+
+
+def _meta_diag(extraction: Any) -> dict[str, Any]:
+    """Whitelisted extraction meta for dumps and template diagnostics (read with ``field`` so an adapter or a
+    product that does not set a key yields None)."""
+    meta = field(extraction, "meta") or {}
+    keys = ("template_id", "template_confidence", "content_rotation", "ocr_methods", "page_count", "file_kind")
+    return {k: meta.get(k) for k in keys if k in meta}
+
+
+def _rotation_key(v: Any) -> str:
+    if v is None:
+        return "none"
+    if isinstance(v, (list, tuple)):
+        return "/".join(str(x) for x in v) or "none"
+    return str(v)
+
+
 def job_record(job: Any, gt: Mapping[str, Any], extraction: Any, scorer: Any, *, oracle_scorer: Any = None,
                crash: str | None = None, render_meta: Mapping[int, Mapping[str, Any]] | None = None) -> JobRecord:
     """Score one job. ``scorer`` is the active scorer (M5, M5-oracle); ``oracle_scorer`` (the GT-rules
@@ -374,13 +418,38 @@ def job_record(job: Any, gt: Mapping[str, Any], extraction: Any, scorer: Any, *,
             for feat in (field(G[gi], "features") or ["none"]):
                 _bump(c["omitted_by_feature"], str(feat))
 
+    # P3 T02 diagnostics: review codes on pairs and inventions; template detection against the GT template
+    for p in a.pairs:
+        _bump(c["pairs_by_codes"], f"{'ok' if checks[p.g].correct else 'bad'}|{_code_key(_codes(E[p.e]))}")
+    for ei in a.unmatched_ext:
+        _bump(c["invented_by_codes"], _code_key(_codes(E[ei])))
+    mdiag = _meta_diag(extraction)
+    tid = mdiag.get("template_id")
+    _bump(c["template_detection"], f"{gt.get('template_id') or 'generic'}>{tid or 'none'}")
+    for p in a.pairs:
+        _bump(c["template_pairs"], f"{tid or 'none'}:{'ok' if checks[p.g].correct else 'bad'}")
+    _bump(c["content_rotation"], _rotation_key(mdiag.get("content_rotation")))
+
     detail = {
         "pairs": [{"row_id": field(G[p.g], "row_id"), "e": p.e, "rule": p.rule,
-                   "signature": checks[p.g].signature, "needs_review": _flagged(E[p.e])} for p in a.pairs],
+                   "signature": checks[p.g].signature, "needs_review": _flagged(E[p.e]),
+                   "correct": bool(checks[p.g].correct), "codes": _codes(E[p.e]),
+                   "origin": str(field(E[p.e], "origin") or ""), "flag": str(field(E[p.e], "flag") or ""),
+                   "gt_flag": str(field(G[p.g], "flag_true") or ""), "critical": bool(field(G[p.g], "is_critical")),
+                   "bad_fields": [f for f in FIELDS if not getattr(checks[p.g], f)],
+                   "evidence": _evidence(E[p.e])} for p in a.pairs],
         "omitted": [field(G[gi], "row_id") for gi in omitted],
+        "omitted_detail": [{"row_id": field(G[gi], "row_id"), "name": field(G[gi], "name"),
+                            "page": field(G[gi], "page"), "critical": bool(field(G[gi], "is_critical")),
+                            "features": list(field(G[gi], "features") or [])} for gi in omitted],
         "covered": [field(G[gi], "row_id") for gi in sorted(a.covered)],
-        "invented": [{"e": ei, "name": field(E[ei], "name_raw"), "needs_review": _flagged(E[ei])}
-                     for ei in a.unmatched_ext],
+        "invented": [{"e": ei, "name": field(E[ei], "name_raw"), "needs_review": _flagged(E[ei]),
+                      "codes": _codes(E[ei]), "origin": str(field(E[ei], "origin") or ""),
+                      "decoy": _decoy_kind(E[ei], decoys), "source_text": field(E[ei], "source_text") or "",
+                      "evidence": _evidence(E[ei])} for ei in a.unmatched_ext],
+        "unread": [{"codes": _codes(u), "page": field(u, "source_page"), "text": field(u, "source_text") or "",
+                    "needs_review": _flagged(u)} for u in U],
+        "meta": mdiag,
         "oracle_clinical_headline": oracle_clinical_h,
     }
     return JobRecord(
@@ -471,6 +540,11 @@ def cell_diagnostics(counts: Mapping[str, Any]) -> dict[str, Any]:
         "review_actions": dict(sorted(c["review_actions"].items())),
         "status": dict(sorted(c["status"].items())),
         "review_all_jobs": c["review_all_jobs"],
+        "pairs_by_codes": dict(sorted(c["pairs_by_codes"].items())),
+        "invented_by_codes": dict(sorted(c["invented_by_codes"].items())),
+        "template_detection": dict(sorted(c["template_detection"].items())),
+        "template_pairs": dict(sorted(c["template_pairs"].items())),
+        "content_rotation": dict(sorted(c["content_rotation"].items())),
     }
 
 

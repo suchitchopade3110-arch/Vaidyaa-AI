@@ -18,6 +18,7 @@ confirms (S1).
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import pathlib
 import re
@@ -166,6 +167,10 @@ class ExtractedRowsAdapter:
             "extractor_version": out.extractor_version,
             "unread_count": out.unread_count,
             "review_code_counts": dict(sorted(codes.items())),
+            # P3 T02 passthrough: read with getattr, so the adapter works before the product sets these
+            "template_id": self._passthrough(out, "template_id"),
+            "template_confidence": self._passthrough(out, "template_confidence"),
+            "content_rotation": self._passthrough(out, "content_rotation"),
         }
         if failed:
             meta["error"] = str(out.error_code or "failed")
@@ -174,6 +179,33 @@ class ExtractedRowsAdapter:
             pre_review_headline=pre_headline, product_label=label, raw_text=out.raw_text, adapter=self.name,
             adapter_version=self.version, meta=meta, payload={"output": out},
         )
+
+    @staticmethod
+    def _evidence(r: Any) -> dict[str, Any] | None:
+        """The row's ``evidence`` (P3 ``RowEvidence``) as a plain dict, or None when the product has none."""
+        ev = getattr(r, "evidence", None)
+        if ev is None:
+            return None
+        if dataclasses.is_dataclass(ev) and not isinstance(ev, type):
+            ev = dataclasses.asdict(ev)
+        if not isinstance(ev, dict):
+            return {"value": str(ev)}
+        return {str(k): ev[k] for k in sorted(ev, key=str)}
+
+    @staticmethod
+    def _passthrough(out: Any, name: str) -> Any:
+        """``out.<name>``, else the first page meta that carries it (the product stores template and rotation in
+        ``pages[*]``), else None. Plain values only (str, number, list of them)."""
+        v = getattr(out, name, None)
+        if v is None:
+            pages = [p for p in (getattr(out, "pages", None) or []) if isinstance(p, dict) and p.get(name) is not None]
+            if pages:
+                v = pages[0][name] if name != "content_rotation" else [p[name] for p in pages]
+        if isinstance(v, (str, int, float, bool)) or v is None:
+            return v
+        if isinstance(v, (list, tuple)) and all(isinstance(x, (str, int, float, bool)) for x in v):
+            return list(v)
+        return str(v)
 
     @staticmethod
     def _row(index: int, r: Any, photo_page: int | None) -> ExtractedRow:
@@ -185,7 +217,8 @@ class ExtractedRowsAdapter:
             printed_flag=r.printed_flag, specimen=r.specimen or "unknown", flag=r.prelim_flag or "UNKNOWN",
             needs_review=bool(r.needs_review), review_reasons=_reasons(r), confidence=r.confidence, origin=r.origin,
             source_page=page, source_text=r.source_text or "",
-            source_bbox=list(r.source_bbox) if r.source_bbox else None, payload=r,
+            source_bbox=list(r.source_bbox) if r.source_bbox else None,
+            evidence=ExtractedRowsAdapter._evidence(r), payload=r,
         )
 
 

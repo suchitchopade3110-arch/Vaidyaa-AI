@@ -45,6 +45,9 @@
           "num": 2,
           "value": 1.0
         },
+        "content_rotation": {
+          "none": 4
+        },
         "field_accuracy": {
           "flag": {
             "ci_high": 0.9849431866560231,
@@ -86,6 +89,9 @@
           "abnormal>abnormal": 2,
           "critical>critical": 2
         },
+        "invented_by_codes": {
+          "NR-NORANGE+NR-UNKNOWN-TEST": 1
+        },
         "invented_by_decoy": {
           "csv_metadata": 1
         },
@@ -94,6 +100,14 @@
           "N": 3
         },
         "omitted_by_feature": {},
+        "pairs_by_codes": {
+          "bad|NR-FLAG": 1,
+          "bad|NR-NORANGE": 3,
+          "bad|NR-UNKNOWN-TEST": 3,
+          "ok|NR-CRITICAL": 4,
+          "ok|NR-NORANGE": 1,
+          "ok|none": 92
+        },
         "per_family_M3": {
           "GEN-CSV": {
             "ci_high": 0.9608893475692311,
@@ -129,6 +143,13 @@
         "review_all_jobs": 0,
         "status": {
           "ok": 4
+        },
+        "template_detection": {
+          "GEN-CSV>none": 4
+        },
+        "template_pairs": {
+          "none:bad": 7,
+          "none:ok": 97
         },
         "top_error_signatures": [
           [
@@ -177,6 +198,9 @@
           "num": 48,
           "value": 0.6956521739130435
         },
+        "content_rotation": {
+          "none": 76
+        },
         "field_accuracy": {
           "flag": {
             "ci_high": 0.9323531776186079,
@@ -222,6 +246,20 @@
           "normal>normal": 19,
           "normal>unknown": 5
         },
+        "invented_by_codes": {
+          "NR-COLUMN+NR-NORANGE+NR-QUAL+NR-UNKNOWN-TEST": 36,
+          "NR-FLAG+NR-REASSEMBLED+NR-UNKNOWN-TEST": 1,
+          "NR-LEGACY-URINE+NR-NOLOCATE+NR-UNKNOWN-TEST": 9,
+          "NR-MARKED+NR-RANGE10+NR-REASSEMBLED+NR-UNKNOWN-TEST": 2,
+          "NR-MARKED+NR-RANGE10+NR-REASSEMBLED+NR-UNKNOWN-TEST+NR-WARNING": 2,
+          "NR-MARKED+NR-REASSEMBLED+NR-UNKNOWN-TEST": 6,
+          "NR-MARKED+NR-REASSEMBLED+NR-UNKNOWN-TEST+NR-WARNING": 1,
+          "NR-NORANGE+NR-REASSEMBLED+NR-UNKNOWN-TEST": 16,
+          "NR-NORANGE+NR-UNKNOWN-TEST": 10,
+          "NR-REASSEMBLED+NR-UNKNOWN-TEST": 63,
+          "NR-REASSEMBLED+NR-UNKNOWN-TEST+NR-WARNING": 156,
+          "NR-UNKNOWN-TEST": 2
+        },
         "invented_by_decoy": {
           "end_of_report": 8,
           "header_demographic": 2,
@@ -266,6 +304,55 @@
           "unlabelled_multivalue": 1,
           "urine_only": 4,
           "urine_section": 8
+        },
+        "pairs_by_codes": {
+          "bad|NR-COLUMN": 1,
+          "bad|NR-COLUMN+NR-CRITICAL": 4,
+          "bad|NR-COLUMN+NR-MARKED+NR-WARNING": 1,
+          "bad|NR-COLUMN+NR-NORANGE": 27,
+          "bad|NR-COLUMN+NR-NORANGE+NR-QUAL+NR-UNKNOWN-TEST": 1,
+          "bad|NR-COLUMN+NR-NORANGE+NR-UNIT": 11,
+          "bad|NR-COLUMN+NR-NORANGE+NR-UNKNOWN-TEST": 10,
+          "bad|NR-COLUMN+NR-UNIT": 42,
+          "bad|NR-COLUMN+NR-WARNING": 201,
+          "bad|NR-CRITICAL+NR-MARKED+NR-REASSEMBLED": 1,
+          "bad|NR-CRITICAL+NR-RANGE10+NR-REASSEMBLED+NR-UNIT": 4,
+          "bad|NR-FLAG+NR-REASSEMBLED": 1,
+          "bad|NR-LEGACY-URINE+NR-NOLOCATE": 1,
+          "bad|NR-LEGACY-URINE+NR-NOLOCATE+NR-NORANGE+NR-QUAL+NR-UNKNOWN-TEST": 2,
+          "bad|NR-LEGACY-URINE+NR-NORANGE+NR-QUAL+NR-UNKNOWN-TEST": 1,
+          "bad|NR-MARKED+NR-REASSEMBLED": 1,
+          "bad|NR-MARKED+NR-REASSEMBLED+NR-UNIT": 1,
+          "bad|NR-MARKED+NR-REASSEMBLED+NR-UNKNOWN-TEST": 2,
+          "bad|NR-MULTI+NR-NORANGE+NR-REASSEMBLED": 1,
+          "bad|NR-MULTI+NR-REASSEMBLED": 11,
+          "bad|NR-NORANGE": 1,
+          "bad|NR-NORANGE+NR-REASSEMBLED": 11,
+          "bad|NR-NORANGE+NR-REASSEMBLED+NR-UNIT": 1,
+          "bad|NR-NORANGE+NR-REASSEMBLED+NR-UNKNOWN-TEST": 11,
+          "bad|NR-REASSEMBLED": 9,
+          "bad|NR-REASSEMBLED+NR-SPECIMEN+NR-UNKNOWN-TEST": 2,
+          "bad|NR-REASSEMBLED+NR-UNIT": 88,
+          "bad|NR-REASSEMBLED+NR-UNKNOWN-TEST": 41,
+          "bad|NR-REASSEMBLED+NR-WARNING": 1,
+          "bad|NR-UNKNOWN-TEST": 3,
+          "bad|NR-WARNING": 8,
+          "ok|NR-COLUMN": 6,
+          "ok|NR-COLUMN+NR-NORANGE": 3,
+          "ok|NR-COLUMN+NR-WARNING": 12,
+          "ok|NR-CRITICAL": 1,
+          "ok|NR-CRITICAL+NR-RANGE10+NR-REASSEMBLED": 1,
+          "ok|NR-CRITICAL+NR-REASSEMBLED": 16,
+          "ok|NR-LEGACY-URINE+NR-NOLOCATE+NR-UNKNOWN-TEST": 3,
+          "ok|NR-MARKED": 4,
+          "ok|NR-MARKED+NR-REASSEMBLED": 9,
+          "ok|NR-MARKED+NR-REASSEMBLED+NR-SPECIMEN": 1,
+          "ok|NR-NORANGE+NR-REASSEMBLED": 7,
+          "ok|NR-REASSEMBLED": 939,
+          "ok|NR-REASSEMBLED+NR-SPECIMEN": 4,
+          "ok|NR-REASSEMBLED+NR-SPECIMEN+NR-UNKNOWN-TEST": 18,
+          "ok|NR-REASSEMBLED+NR-UNKNOWN-TEST": 36,
+          "ok|none": 136
         },
         "per_family_M3": {
           "G01": {
@@ -423,6 +510,20 @@
         "status": {
           "ok": 76
         },
+        "template_detection": {
+          "IN-A>none": 5,
+          "IN-B>none": 5,
+          "IN-C>none": 5,
+          "IN-D>none": 5,
+          "IN-E>none": 4,
+          "UK-A>none": 4,
+          "US-A>none": 4,
+          "generic>none": 44
+        },
+        "template_pairs": {
+          "none:bad": 500,
+          "none:ok": 1196
+        },
         "top_error_signatures": [
           [
             "range",
@@ -526,6 +627,9 @@
           "num": 12,
           "value": 0.5714285714285714
         },
+        "content_rotation": {
+          "none": 33
+        },
         "field_accuracy": {
           "flag": {
             "ci_high": 0.7738180369358589,
@@ -573,6 +677,24 @@
           "normal>normal": 10,
           "normal>unknown": 1
         },
+        "invented_by_codes": {
+          "NR-FLAG+NR-OCR+NR-UNKNOWN-TEST": 1,
+          "NR-LEGACY-URINE+NR-MARKED+NR-NOLOCATE+NR-RANGE10": 1,
+          "NR-LEGACY-URINE+NR-NOLOCATE+NR-UNKNOWN-TEST": 8,
+          "NR-MULTI+NR-NORANGE+NR-OCR+NR-UNKNOWN-TEST": 1,
+          "NR-MULTI+NR-OCR+NR-UNKNOWN-TEST": 2,
+          "NR-MULTI+NR-UNKNOWN-TEST": 1,
+          "NR-NORANGE+NR-OCR+NR-UNKNOWN-TEST": 1,
+          "NR-NORANGE+NR-REASSEMBLED+NR-UNKNOWN-TEST": 2,
+          "NR-NORANGE+NR-UNKNOWN-TEST": 7,
+          "NR-OCR+NR-UNKNOWN-TEST": 12,
+          "NR-REASSEMBLED+NR-SPECIMEN": 1,
+          "NR-REASSEMBLED+NR-UNKNOWN-TEST": 1,
+          "NR-REASSEMBLED+NR-UNKNOWN-TEST+NR-WARNING": 1,
+          "NR-SPECIMEN+NR-UNKNOWN-TEST": 2,
+          "NR-UNKNOWN-TEST": 20,
+          "NR-UNKNOWN-TEST+NR-WARNING": 2
+        },
         "invented_by_decoy": {
           "header_demographic": 1,
           "none": 59,
@@ -608,6 +730,59 @@
           "unlabelled_multivalue": 2,
           "urine_only": 6,
           "urine_section": 7
+        },
+        "pairs_by_codes": {
+          "bad|NR-CRITICAL": 3,
+          "bad|NR-CRITICAL+NR-MULTI+NR-NORANGE": 1,
+          "bad|NR-CRITICAL+NR-MULTI+NR-NORANGE+NR-OCR": 1,
+          "bad|NR-CRITICAL+NR-OCR+NR-REASSEMBLED": 1,
+          "bad|NR-CRITICAL+NR-RANGE10+NR-UNIT": 3,
+          "bad|NR-CRITICAL+NR-UNIT": 1,
+          "bad|NR-LEGACY-URINE+NR-NOLOCATE+NR-NORANGE+NR-QUAL+NR-UNKNOWN-TEST": 2,
+          "bad|NR-LEGACY-URINE+NR-NORANGE+NR-QUAL+NR-UNKNOWN-TEST": 6,
+          "bad|NR-MARKED+NR-OCR": 1,
+          "bad|NR-MARKED+NR-OCR+NR-REASSEMBLED+NR-SPECIMEN": 1,
+          "bad|NR-MARKED+NR-RANGE10": 1,
+          "bad|NR-MARKED+NR-REASSEMBLED+NR-UNKNOWN-TEST": 1,
+          "bad|NR-MARKED+NR-UNIT": 3,
+          "bad|NR-MARKED+NR-WARNING": 1,
+          "bad|NR-MULTI": 5,
+          "bad|NR-MULTI+NR-NORANGE": 5,
+          "bad|NR-MULTI+NR-NORANGE+NR-REASSEMBLED": 1,
+          "bad|NR-MULTI+NR-OCR": 3,
+          "bad|NR-MULTI+NR-REASSEMBLED+NR-UNKNOWN-TEST": 1,
+          "bad|NR-NORANGE": 8,
+          "bad|NR-NORANGE+NR-OCR": 1,
+          "bad|NR-NORANGE+NR-OCR+NR-UNIT": 4,
+          "bad|NR-NORANGE+NR-OCR+NR-UNKNOWN-TEST": 1,
+          "bad|NR-NORANGE+NR-REASSEMBLED+NR-UNIT": 2,
+          "bad|NR-NORANGE+NR-UNIT": 5,
+          "bad|NR-NORANGE+NR-UNKNOWN-TEST": 6,
+          "bad|NR-OCR": 7,
+          "bad|NR-OCR+NR-REASSEMBLED": 1,
+          "bad|NR-OCR+NR-REASSEMBLED+NR-UNIT": 1,
+          "bad|NR-OCR+NR-UNIT": 26,
+          "bad|NR-OCR+NR-UNKNOWN-TEST": 6,
+          "bad|NR-OCR+NR-WARNING": 8,
+          "bad|NR-REASSEMBLED": 2,
+          "bad|NR-REASSEMBLED+NR-SPECIMEN+NR-UNKNOWN-TEST": 2,
+          "bad|NR-REASSEMBLED+NR-UNIT": 5,
+          "bad|NR-REASSEMBLED+NR-UNKNOWN-TEST": 2,
+          "bad|NR-SPECIMEN+NR-UNKNOWN-TEST": 2,
+          "bad|NR-UNIT": 43,
+          "bad|NR-UNKNOWN-TEST": 12,
+          "bad|NR-WARNING": 9,
+          "bad|none": 18,
+          "ok|NR-CRITICAL": 5,
+          "ok|NR-CRITICAL+NR-OCR": 1,
+          "ok|NR-LEGACY-URINE+NR-NOLOCATE+NR-UNKNOWN-TEST": 1,
+          "ok|NR-NORANGE": 1,
+          "ok|NR-OCR": 58,
+          "ok|NR-OCR+NR-WARNING": 1,
+          "ok|NR-REASSEMBLED+NR-SPECIMEN+NR-UNKNOWN-TEST": 4,
+          "ok|NR-SPECIMEN+NR-UNKNOWN-TEST": 1,
+          "ok|NR-UNKNOWN-TEST": 7,
+          "ok|none": 61
         },
         "per_family_M3": {
           "G01": {
@@ -741,6 +916,18 @@
           "empty": 1,
           "ok": 32
         },
+        "template_detection": {
+          "IN-A>none": 3,
+          "IN-B>none": 2,
+          "IN-D>none": 2,
+          "IN-E>none": 4,
+          "UK-A>none": 2,
+          "generic>none": 20
+        },
+        "template_pairs": {
+          "none:bad": 212,
+          "none:ok": 140
+        },
         "top_error_signatures": [
           [
             "value+unit+range+flag",
@@ -860,6 +1047,9 @@
           "num": 0,
           "value": 0.0
         },
+        "content_rotation": {
+          "none": 4
+        },
         "field_accuracy": {
           "flag": {
             "ci_high": null,
@@ -901,6 +1091,11 @@
           "abnormal>unknown": 2,
           "critical>unknown": 2
         },
+        "invented_by_codes": {
+          "NR-MULTI+NR-NORANGE+NR-OCR+NR-UNKNOWN-TEST": 1,
+          "NR-NORANGE+NR-OCR+NR-UNKNOWN-TEST": 7,
+          "NR-NORANGE+NR-UNKNOWN-TEST": 1
+        },
         "invented_by_decoy": {
           "end_of_report": 4,
           "none": 3,
@@ -915,6 +1110,7 @@
           "sex_labelled_range": 2,
           "western_grouping": 1
         },
+        "pairs_by_codes": {},
         "per_family_M3": {
           "G01": {
             "ci_high": 0.11696979849974075,
@@ -973,6 +1169,11 @@
           "empty": 2,
           "ok": 2
         },
+        "template_detection": {
+          "IN-E>none": 1,
+          "generic>none": 3
+        },
+        "template_pairs": {},
         "top_error_signatures": []
       },
       "scan": {
@@ -1010,6 +1211,9 @@
           "den": 21,
           "num": 15,
           "value": 0.7142857142857143
+        },
+        "content_rotation": {
+          "none": 20
         },
         "field_accuracy": {
           "flag": {
@@ -1054,6 +1258,14 @@
           "normal>normal": 5,
           "normal>unknown": 1
         },
+        "invented_by_codes": {
+          "NR-LEGACY-URINE+NR-NOLOCATE+NR-UNKNOWN-TEST": 6,
+          "NR-MULTI+NR-OCR+NR-UNKNOWN-TEST": 1,
+          "NR-MULTI+NR-UNKNOWN-TEST": 1,
+          "NR-NORANGE+NR-UNKNOWN-TEST": 5,
+          "NR-OCR+NR-UNKNOWN-TEST": 5,
+          "NR-UNKNOWN-TEST": 14
+        },
         "invented_by_decoy": {
           "header_demographic": 2,
           "none": 30
@@ -1084,6 +1296,56 @@
           "unlabelled_multivalue": 2,
           "urine_only": 4,
           "urine_section": 5
+        },
+        "pairs_by_codes": {
+          "bad|NR-CRITICAL": 1,
+          "bad|NR-CRITICAL+NR-MULTI": 1,
+          "bad|NR-CRITICAL+NR-MULTI+NR-NORANGE+NR-OCR": 1,
+          "bad|NR-CRITICAL+NR-OCR+NR-RANGE10+NR-UNIT": 1,
+          "bad|NR-CRITICAL+NR-RANGE10+NR-UNIT": 1,
+          "bad|NR-CRITICAL+NR-UNIT": 1,
+          "bad|NR-FLAG+NR-UNKNOWN-TEST": 1,
+          "bad|NR-LEGACY-URINE+NR-NORANGE+NR-QUAL+NR-UNKNOWN-TEST": 6,
+          "bad|NR-MARKED": 1,
+          "bad|NR-MARKED+NR-OCR+NR-RANGE10": 3,
+          "bad|NR-MARKED+NR-OCR+NR-RANGE10+NR-UNIT": 1,
+          "bad|NR-MARKED+NR-OCR+NR-WARNING": 1,
+          "bad|NR-MARKED+NR-RANGE10": 1,
+          "bad|NR-MARKED+NR-RANGE10+NR-UNKNOWN-TEST": 1,
+          "bad|NR-MARKED+NR-UNKNOWN-TEST": 2,
+          "bad|NR-MULTI": 10,
+          "bad|NR-MULTI+NR-NORANGE": 4,
+          "bad|NR-MULTI+NR-NORANGE+NR-OCR": 1,
+          "bad|NR-MULTI+NR-NORANGE+NR-OCR+NR-UNKNOWN-TEST": 1,
+          "bad|NR-MULTI+NR-OCR": 4,
+          "bad|NR-NORANGE": 14,
+          "bad|NR-NORANGE+NR-OCR": 3,
+          "bad|NR-NORANGE+NR-OCR+NR-UNKNOWN-TEST": 1,
+          "bad|NR-NORANGE+NR-UNIT": 9,
+          "bad|NR-NORANGE+NR-UNKNOWN-TEST": 8,
+          "bad|NR-OCR": 5,
+          "bad|NR-OCR+NR-UNIT": 12,
+          "bad|NR-OCR+NR-UNKNOWN-TEST": 9,
+          "bad|NR-OCR+NR-WARNING": 4,
+          "bad|NR-REASSEMBLED+NR-WARNING": 1,
+          "bad|NR-SPECIMEN+NR-UNKNOWN-TEST": 1,
+          "bad|NR-UNIT": 54,
+          "bad|NR-UNKNOWN-TEST": 21,
+          "bad|NR-WARNING": 29,
+          "bad|none": 4,
+          "ok|NR-CRITICAL": 7,
+          "ok|NR-MARKED+NR-OCR": 1,
+          "ok|NR-NORANGE": 1,
+          "ok|NR-NORANGE+NR-OCR": 1,
+          "ok|NR-OCR": 33,
+          "ok|NR-OCR+NR-SPECIMEN": 1,
+          "ok|NR-OCR+NR-UNKNOWN-TEST": 1,
+          "ok|NR-OCR+NR-WARNING": 3,
+          "ok|NR-SPECIMEN": 1,
+          "ok|NR-SPECIMEN+NR-UNKNOWN-TEST": 9,
+          "ok|NR-UNKNOWN-TEST": 6,
+          "ok|NR-WARNING": 1,
+          "ok|none": 158
         },
         "per_family_M3": {
           "G01": {
@@ -1212,6 +1474,18 @@
         "review_all_jobs": 0,
         "status": {
           "ok": 20
+        },
+        "template_detection": {
+          "IN-A>none": 1,
+          "IN-B>none": 2,
+          "IN-D>none": 1,
+          "IN-E>none": 2,
+          "UK-A>none": 1,
+          "generic>none": 13
+        },
+        "template_pairs": {
+          "none:bad": 218,
+          "none:ok": 223
         },
         "top_error_signatures": [
           [
@@ -1803,21 +2077,21 @@
       "version": "1"
     },
     "gate_mode": "baseline",
-    "git_sha": "15d772f5c590c7207e5c478b62771f57a5c9657c",
+    "git_sha": "02569b1cd0e49d50b1a70493188fff7f54223f38",
     "judge": {
-      "digest": "b238d8927b700e185c9b98ac16e3fdad92816300544b4ebf3d3b5933db91813e",
+      "digest": "7a62728b3117732cbeff5451b3edf842acd3162282fd2495af18b4cff3731671",
       "modules": {
         "tools/eval/adapters/__init__.py": "0a4b33ff8d4b5fd0a3bca8d3bdd69b7fb2e323aa9acb38507b5d96909b095c3f",
-        "tools/eval/adapters/base.py": "1ab028b4b572e7378f7a89750f1fa836eb01c5864679cf47b140705e2703c4f8",
-        "tools/eval/adapters/extracted_rows.py": "b7a2756840f180f6b53184fe392e567534b85543d837979e8b9f9b70dd7c2466",
+        "tools/eval/adapters/base.py": "f8f0f66bf168807a14ab88aa9e91d9a479321c98d0939ae27fb2c8bdb0c79c6c",
+        "tools/eval/adapters/extracted_rows.py": "b11bde66c9ca4e46e16179b5467b4de68226747ea594bb22bf5e83c4d822d6d9",
         "tools/eval/adapters/pipeline_v0.py": "11d38107a7fe42f99a880154e72ec2325ebff38b5110d94fa9bf362a242e660c",
         "tools/eval/gate.py": "13e910467a499c740100347ffbfee2943639f94fe78ce5549107139c1279b68c",
         "tools/eval/geometry.py": "5910aff986cb4c348bcaf02115b4b9b02ee160cbe36372f9f15e6334d36f484e",
         "tools/eval/match.py": "a7d6242b1f53a29154c05f695066bec5a3ac6692afe93425e66b1be141183f95",
-        "tools/eval/metrics.py": "d52713c1579133bdf522ace12952483a6582ad3e812b655d61bbd88df73f6f56",
+        "tools/eval/metrics.py": "9fb0728e79b2e090a73a61b6bb69e070e91f5c53d48fefd7c318dc8b19072595",
         "tools/eval/ocr_cache.py": "db60ac14a63b0848e606276219c96b2e483e6acf1b2e01186d47f1783e87aeb2",
         "tools/eval/review_sim.py": "6aedd2d9dcfa6be8d8446312246d72a65f81283c38c8b5df92dc5196cdd5b07b",
-        "tools/eval/run.py": "2d2b0b2c057c7f2a1e925b8480c64795b43f889f76d98e1262b4e987c8834bfa",
+        "tools/eval/run.py": "b668a66c5219f53733c7378203e8a0ccdb68a56cfc14b62c38eb57ebbca777fd",
         "tools/eval/targets.py": "37e056b3f55a48917bad20fc1f81150d163d0440e0567b6d0d0cdf2c7ae64dd6"
       }
     },

@@ -45,8 +45,9 @@ def guard_per_report_output(split: str) -> None:
         raise HygieneError("per-report output is refused for the heldout split (aggregate metrics only)")
 
 
-def check_cli(splits: list[str], dump_failures: str | None, *, narrowing: list[str] | tuple[str, ...] = ()) -> None:
-    """The CLI rejects ``--dump-failures`` and any narrowing of a heldout run before doing any work (exit 3).
+def check_cli(splits: list[str], dump_failures: str | None, *, narrowing: list[str] | tuple[str, ...] = (),
+              dump_all: str | None = None) -> None:
+    """The CLI rejects ``--dump-failures``, ``--dump-all`` and any narrowing of a heldout run before doing any work (exit 3).
 
     ``narrowing`` names what would shrink a heldout cell below the whole cell (``--sample-n``, ``--shard``, a
     fraction below 1, ...); whole split x rendering cells (``--renderings``) are not narrowing."""
@@ -54,6 +55,8 @@ def check_cli(splits: list[str], dump_failures: str | None, *, narrowing: list[s
         return
     if dump_failures:
         raise HygieneError("--dump-failures is refused when the heldout split is selected")
+    if dump_all:
+        raise HygieneError("--dump-all is refused when the heldout split is selected")
     if narrowing:
         raise HygieneError(f"heldout is measured only as whole cells (aggregate only); refused: "
                            f"{', '.join(sorted(set(narrowing)))}")

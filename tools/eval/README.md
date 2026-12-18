@@ -129,6 +129,20 @@ metric definitions and targets stay untouched. Judge-side and GT-side modules mu
   `M4_post` is ratcheted with the M4 target; M2 and M2_post have zero tolerance on every rendering. The digest at
   T17 was `b238d8927b70...`, and T20 did not change it.
 
+## Dumps and the dev certainty audit (P3 T02)
+
+- `--dump-failures DIR` writes one JSON per failing job (dev default: `eval/failures/dev`); `--dump-all DIR` writes one
+  per job, failing or not (dev and test only; heldout selected means exit 3 before any work). A dump holds, per
+  matched pair, invention, omission and unread line, the product's review codes, origin and recorded evidence
+  (`RowEvidence`, once the product sets it) and the extraction meta (`template_id`, `template_confidence`,
+  `content_rotation`).
+- `python -m tools.eval.audit DIR` (dev only; any other split, a `heldout` path, or a dump from another split exits 3
+  and prints nothing about it) reads `--dump-all` dumps and prints pairs / correct / wrong per (review codes | evidence
+  pattern), released wrong pairs by error signature, released inventions by decoy kind, omissions by GT feature and the
+  plan 6.4 thresholds for rows released from review.
+- The report's diagnostics also show matched pairs by review codes, invented rows by codes, template detection (GT
+  template > detected) and content rotation (counts only, never gated).
+
 ## Determinism
 
 Seeds are hashed per purpose (`config.seed_for`); iteration is sorted, rounding uses Decimal, and PDFs and JSON are

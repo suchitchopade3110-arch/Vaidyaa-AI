@@ -115,6 +115,7 @@ class ExtractedRow:
     source_page: int | None = None
     source_text: str = ""
     source_bbox: list[float] | None = None  # FR-1.2 column; v0 has no geometry, P2 fills it
+    evidence: dict[str, Any] | None = None  # P3 T02: the product's recorded review evidence (dev dumps only)
     payload: Any = field(default=None, repr=False, compare=False)
 
     def to_dict(self) -> dict[str, Any]:
