@@ -581,6 +581,7 @@ def _parse_delimited_content(content: str, default_delim: str, row_meta: bool = 
             name, number, prefix, unit or "", low, high, strict_low=r["strict_lo"], strict_high=r["strict_hi"],
             flag=flag, ref_unit=ref_unit, text=parsed["text"] or "", sex_ranges=r["sex_ranges"])))
 
+    unparsed_rows = 0
     if header_idx is not None:
         for i, row in enumerate(rows):
             if i <= header_idx:
@@ -592,9 +593,13 @@ def _parse_delimited_content(content: str, default_delim: str, row_meta: bool = 
                 if any(ch.isdigit() for ch in "".join(row)):
                     leftover.append(_meta(" ".join(c for c in row if c)))
                     if value and re.search(r"\d", value) and name:
-                        logging.getLogger(__name__).warning("CSV lab row not parsed: %r", row)
+                        unparsed_rows += 1
                 continue
             emit(name, parsed, unit or unit_hint, rng, cell(row, "flag"), cell(row, "ref_low"), cell(row, "ref_high"))
+        if unparsed_rows:
+            # Count only: a lab row is PHI (names, values; PRD section 10), so it never reaches a log line (P2 F6).
+            logging.getLogger(__name__).warning("CSV extraction: %d row(s) with a result cell could not be parsed",
+                                                unparsed_rows)
         return lines, leftover, warnings
 
     # ---- wide format: header cells are analyte names, one patient per row ----
