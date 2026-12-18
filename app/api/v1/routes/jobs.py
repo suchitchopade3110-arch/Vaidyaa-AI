@@ -12,8 +12,9 @@ from app.core.auth import get_current_user
 from app.core.ownership import require_job_owner
 from app.db.session import get_db
 from app.models.async_job import AsyncJobRecord
-from app.services.review import states as review_states
+from app.services.review import states as review_states, store
 from app.services.review.gate import REPORT_PIPELINE, GateRefusal, require_confirmed_result
+from app.workers import dispatch
 from app.workers.job_status import revoke_task
 from app.workers.celery_app import celery_app
 
@@ -145,11 +146,25 @@ async def cancel_job(
     task_id: str,
     terminate: bool = False,
     _owner: AsyncJobRecord = Depends(require_job_owner),
+    user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
     """
     Revoke a Celery task. Set terminate=true to SIGTERM a running worker.
     Use with caution on GPU image tasks.
+
+    Report jobs: the stored state is the source of truth, so the job is first moved to ``failed`` (compare-and-set
+    under its row lock; its rows can then never be scored or read as a result) and only then is the task revoked.
+    A report job that is already ``completed`` or ``failed`` is left alone (``cancelled: false``).
     """
+    if _owner.pipeline == REPORT_PIPELINE:
+        previous = await store.cancel_report_job(db, task_id, user.get("sub"))
+        await db.commit()
+        if previous is None:
+            return {"task_id": task_id, "cancelled": False}
+        if previous == review_states.SCORING:           # the scoring task has its own id (one per revision)
+            ext = await store.load_extraction(db, task_id)
+            revoke_task(dispatch.scoring_task_id(task_id, int(ext.revision)), terminate=terminate)
     revoke_task(task_id, terminate=terminate)
     return {"task_id": task_id, "cancelled": True}
 

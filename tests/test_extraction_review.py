@@ -2085,6 +2085,7 @@ def test_report_state_machine_allows_exactly_the_plan_transitions():
         ("extracting", "awaiting_review"), ("extracting", "failed"), ("awaiting_review", "scoring"),
         ("scoring", "awaiting_review"), ("scoring", "completed"), ("scoring", "failed"),
         ("completed", "awaiting_review"), ("failed", "awaiting_review"),
+        ("awaiting_review", "failed"),                    # cancel (P2 review F4); the stamp is cleared there
     }
     for f, t in (("awaiting_review", "completed"), ("queued", "completed"), ("completed", "scoring"),
                  ("low_quality", "awaiting_review"), (None, "completed")):

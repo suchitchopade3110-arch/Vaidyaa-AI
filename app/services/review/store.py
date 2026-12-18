@@ -30,7 +30,7 @@ import logging
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterator, Optional, Sequence
 
 from fastapi import HTTPException
@@ -75,6 +75,8 @@ ROW_COLUMNS = (
     "review_codes", "prelim_flag", "source_page", "source_bbox", "source_text", "origin", "status",
     "parsed_payload",
 )
+
+CANCELLABLE_STATES = (states.QUEUED, states.EXTRACTING, states.AWAITING_REVIEW, states.SCORING)
 
 MESSAGES = {
     "JOB_NOT_FOUND": "Job not found.",
@@ -469,6 +471,51 @@ def fail_scoring(job_id: str) -> bool:
     return True
 
 
+def default_stale_seconds() -> int:
+    """How long a job may sit in ``extracting`` or ``scoring`` before the sweep fails it: every task attempt (hard
+    limit) plus its retry delay, over the retries the tasks allow, with a margin. A job older than this has lost its
+    worker for good (P2 review F4)."""
+    from app.core.config import settings
+
+    return int((settings.TASK_HARD_TIME_LIMIT + 60) * 5)
+
+
+def fail_stale_jobs(max_age_seconds: Optional[int] = None, now: Optional[datetime] = None) -> list[str]:
+    """Bounded-time exit for report jobs a lost worker left behind (P2 review F4): CAS ``extracting -> failed``
+    for jobs created more than ``max_age_seconds`` ago, and ``scoring -> failed`` for jobs whose confirmation is
+    older than that. The age is re-read under each job's row lock, so a job that moved on meanwhile is skipped.
+    Rows, edits and the confirmation stamp are kept (as ``fail_scoring`` does): a failed scored job can be
+    reopened, a failed extraction is re-uploaded. Never touches ``queued`` (a long backlog is not a lost worker),
+    ``awaiting_review`` (a clinician is working) or terminal jobs. Returns the failed job ids."""
+    limit = int(default_stale_seconds() if max_age_seconds is None else max_age_seconds)
+    cutoff = (now or _now()) - timedelta(seconds=limit)
+    failed: list[str] = []
+    with _tx() as cur:
+        cur.execute(
+            "SELECT j.id FROM async_jobs j LEFT JOIN report_extractions e ON e.job_id = j.id "
+            "WHERE j.pipeline = 'report' AND ((j.status = 'extracting' AND j.created_at < %s) "
+            "OR (j.status = 'scoring' AND e.confirmed_at < %s)) ORDER BY j.created_at",
+            (cutoff, cutoff),
+        )
+        candidates = [r["id"] for r in cur.fetchall()]
+    for job_id in candidates:
+        with _tx() as cur:
+            job = _lock_job_sync(cur, job_id)
+            current = states.normalize(job["status"])
+            cur.execute("SELECT j.created_at, e.confirmed_at FROM async_jobs j "
+                        "LEFT JOIN report_extractions e ON e.job_id = j.id WHERE j.id = %s", (str(job_id),))
+            ages = cur.fetchone()
+            stale = ((current == states.EXTRACTING and ages["created_at"] < cutoff)
+                     or (current == states.SCORING and ages["confirmed_at"] is not None
+                         and ages["confirmed_at"] < cutoff))
+            if not stale:
+                continue
+            _cas_sync(cur, job_id, (current,), states.FAILED)
+        failed.append(str(job_id))
+        logger.warning("[%s] job stuck in %s for over %d s; marked failed", job_id, current, limit)
+    return failed
+
+
 def history_reader(patient_id: str, job_id: Optional[str]) -> list[dict]:
     """The scorer's ``history_reader`` (SR-08): confirmed, completed, non-superseded reports of the same owner,
     excluding this job (``patient_history_service.get_patient_history_sync`` applies the gate's predicate)."""
@@ -536,6 +583,35 @@ async def mark_dispatch_failed(db: AsyncSession, job_id: str) -> None:
     """``queued -> failed`` when the upload's dispatch raised (the route answers 503)."""
     job = await _locked_report_job(db, job_id)
     await _cas(db, job, (states.QUEUED,), states.FAILED)
+
+
+async def cancel_report_job(db: AsyncSession, job_id: str, user_id: Any = None) -> Optional[str]:
+    """Cancel a report job (P2 review F4), under the job row lock, in the caller's transaction.
+
+    ``queued | extracting | awaiting_review | scoring -> failed`` (compare-and-set; plans/P2.md section 3.5). The
+    stored state is ``failed`` rather than a new state: every reader already treats it as final and unreadable
+    (S1), and ``failed`` needs no new vocabulary in the UI. The confirmation stamp is cleared, so a cancelled job
+    can never be reopened (reopen needs a stamp on a failed job) and its rows can never reach the scorer
+    (scoring needs ``scoring`` status plus a stamp) or the result gate (needs ``completed``). An extraction or
+    scoring task already running finds the job ``failed`` and changes nothing. Cancelling races with confirm on
+    the same row lock: either confirm wins (cancel then leaves ``scoring``) or cancel wins (confirm answers 409).
+
+    Returns the state the job was cancelled from, or ``None`` when it is already final (``completed``,
+    ``failed``): nothing changes and a signed or completed report is never touched."""
+    job = await _locked_report_job(db, job_id)
+    current = states.normalize(job.status)
+    if current not in CANCELLABLE_STATES:
+        return None
+    ext = (await db.execute(select(ReportExtraction).where(ReportExtraction.job_id == str(job_id))
+                            .execution_options(populate_existing=True))).scalars().first()
+    await _cas(db, job, (current,), states.FAILED)
+    if ext is not None:
+        ext.confirmed_at = None
+        ext.confirmed_by = None
+    _audit(db, user_id, "report.job.cancel", job_id, {"from": current})
+    await db.flush()
+    logger.info("[%s] job cancelled from %s", job_id, current)
+    return current
 
 
 async def load_extraction(db: AsyncSession, job_id: str) -> ReportExtraction:

@@ -17,6 +17,10 @@ anything not listed is refused with ``InvalidTransition`` (409 at the API).
 | scoring               | failed            | scoring task (retries exhausted)        |
 | completed             | awaiting_review   | reopen (no sign-off)                    |
 | failed                | awaiting_review   | reopen (confirmation stamp set)         |
+| queued, extracting,   | failed            | cancel route (P2 review F4); the stamp  |
+| awaiting_review,      |                   | is cleared, so a cancelled job can never|
+| scoring               |                   | be reopened or scored                   |
+| extracting, scoring   | failed            | stale-job sweep (``fail_stale_jobs``)   |
 
 ``low_quality`` is kept for image jobs and is never produced by report jobs.
 """
@@ -42,7 +46,7 @@ WS_FINAL_STATES = (AWAITING_REVIEW, COMPLETED, FAILED, LOW_QUALITY)
 ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     QUEUED: frozenset({EXTRACTING, FAILED}),
     EXTRACTING: frozenset({EXTRACTING, AWAITING_REVIEW, FAILED}),
-    AWAITING_REVIEW: frozenset({SCORING}),
+    AWAITING_REVIEW: frozenset({SCORING, FAILED}),
     SCORING: frozenset({AWAITING_REVIEW, COMPLETED, FAILED}),
     COMPLETED: frozenset({AWAITING_REVIEW}),
     FAILED: frozenset({AWAITING_REVIEW}),
