@@ -356,3 +356,30 @@ def test_rr_p3_01_nr_column_fires_only_on_disagreement_doubt_or_a_column_row():
     # FR-2.1: a disagreement says so in plain words, a column-read row says it was read from columns
     assert "read differently" in dict(zip(review_verdict(r, RowContext(column_agrees=False)).codes,
                                           review_verdict(r, RowContext(column_agrees=False)).reasons))["NR-COLUMN"]
+
+
+# ── P3 T11: partial printed options (RR-P3 NR-RANGE-PART; plans/P3.md 6.3, S4) ───────────────────────────────────
+
+def test_rr_p3_partial_sex_options_fire_nr_range_part_and_never_borrow_the_registry_range():
+    c = codes("Haemoglobin 11.0 g/dL M: 13.0 - 17.0", sex="female", age=40)
+    assert "NR-RANGE-PART" in c and "NR-NORANGE" not in c        # the precise reason replaces the generic one
+    _, r, v = one("Haemoglobin 11.0 g/dL M: 13.0 - 17.0", sex="female", age=40)
+    assert r.flag == "UNKNOWN" and r.range_source == "none" and v.needs_review
+    assert any("sex or age not found" in t for t in v.reasons)
+    # the option for the patient's own sex is on the page: nothing to flag
+    assert "NR-RANGE-PART" not in codes("Haemoglobin 11.0 g/dL M: 13.0 - 17.0 F: 12.0 - 15.5", sex="female", age=40)
+
+
+def test_rr_p3_age_bands_that_do_not_cover_the_age_fire_nr_range_part():
+    c = codes("ALP 120 U/L 1-12 yrs: 150 - 420 13-17 yrs: 50 - 390", sex="male", age=40)
+    assert "NR-RANGE-PART" in c
+
+
+def test_rr_p3_unknown_sex_is_still_nr_norange_not_nr_range_part():
+    c = codes("AST 45 U/L M: 10 - 40 F: 8 - 35", sex=None, age=40)
+    assert "NR-NORANGE" in c and "NR-RANGE-PART" not in c
+
+
+def test_rr_p3_a_printed_flag_that_contradicts_the_computed_flag_fires_nr_flag_on_a_normal_row():
+    _, r, v = one("25-OH Vitamin D 103 nmol/L 75 - 250 L", sex="male", age=40)
+    assert r.flag == "NORMAL" and "NR-FLAG" in v.codes and v.needs_review

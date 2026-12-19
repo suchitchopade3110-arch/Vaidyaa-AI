@@ -61,6 +61,7 @@ class ParsedRow:
     specimen: Optional[str] = None         # serum | urine | csf | fluid | other | unknown; None = unset (P2 S5 floor)
     titre: Optional[int] = None            # "1:160" -> 160 (the denominator; FR-2.6); text_value keeps "1:160"
     titre_cutoff: Optional[int] = None     # the significant titre printed on the report ("Significant titre >= 1:80")
+    range_unreadable: bool = False         # a printed range is there but could not be read: never replaced by the registry's
 
 
 @dataclass
@@ -85,6 +86,9 @@ class ScoredRow:
     reference_text: str = "--"
     qualifier: Optional[str] = None
     text_value: Optional[str] = None
+    # the report printed sex- or age-labelled ranges and none applies to the patient's known sex / age (P3 T11, S4):
+    # the registry range is NOT used in its place
+    range_part: bool = False
 
     @property
     def direction(self) -> str:

@@ -71,7 +71,7 @@ CRITICAL_REASON = "Looks critical — please verify"
 
 PRIORITY = (
     "NR-CRITICAL", "NR-UNREAD", "NR-MULTI", "NR-UNIT", "NR-RANGE10", "NR-MARKED", "NR-FLAG", "NR-OCR",
-    "NR-SPECIMEN", "NR-UNKNOWN-TEST", "NR-NORANGE", "NR-COLUMN", "NR-REASSEMBLED", "NR-INVALID",
+    "NR-SPECIMEN", "NR-UNKNOWN-TEST", "NR-NORANGE", "NR-RANGE-PART", "NR-COLUMN", "NR-REASSEMBLED", "NR-INVALID",
     "NR-QUAL", "NR-TITRE", "NR-NOLOCATE", "NR-WARNING", "NR-UNKNOWN",
 )
 
@@ -240,7 +240,10 @@ def review_verdict(r: ScoredRow, ctx: Optional[RowContext] = None) -> ReviewVerd
     if r.analyte_key is None:
         found["NR-UNKNOWN-TEST"] = "Test not recognised"
 
-    if r.flag == "UNKNOWN" and r.range_source == "none" and r.value_type != "invalid":
+    if r.range_part:
+        # the report printed ranges for other sexes / ages only (P3 T11, S4): never the registry's range in their place
+        found["NR-RANGE-PART"] = "Printed range for this patient's sex or age not found — check the report"
+    elif r.flag == "UNKNOWN" and r.range_source == "none" and r.value_type != "invalid":
         text = "No reference range for this patient"
         if any("not provided" in w for w in ctx.warnings):
             text += " — it depends on sex/age, which was not given"
@@ -264,7 +267,7 @@ def review_verdict(r: ScoredRow, ctx: Optional[RowContext] = None) -> ReviewVerd
     if ctx.origin not in ("csv", "manual") and not ctx.located:
         found["NR-NOLOCATE"] = "Could not find this on the page — check the source"
 
-    explained = {"NR-INVALID", "NR-NORANGE", "NR-MULTI", "NR-QUAL", "NR-TITRE", "NR-CRITICAL", "NR-FLAG", "NR-UNIT"} & set(found)
+    explained = {"NR-INVALID", "NR-NORANGE", "NR-RANGE-PART", "NR-MULTI", "NR-QUAL", "NR-TITRE", "NR-CRITICAL", "NR-FLAG", "NR-UNIT"} & set(found)
     warns = [w for w in [*p.warnings, *ctx.warnings] if w]
     if warns and not explained:
         text = warns[0].split(":", 1)[1].strip() if ":" in warns[0] else warns[0]

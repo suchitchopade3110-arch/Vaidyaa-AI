@@ -742,6 +742,8 @@ def _continuation_kind(by_col: dict[int, list[Cell]], roles: dict[int, str], pd:
             kinds.append("name")           # "Direct" under "Bilirubin": part of the name (NR-REASSEMBLED keeps firing)
         elif _method_only(name_txt):
             kinds.append("method")
+        elif _method_beside_option(name_txt, range_txt, pd):
+            kinds.append("method")         # "Uricase   F: 2.6 - 6.0": an assay name printed beside the second sex option
         else:
             return None
     if method_txt:
@@ -754,6 +756,18 @@ def _continuation_kind(by_col: dict[int, list[Cell]], roles: dict[int, str], pd:
         else:
             return None
     return kinds or None
+
+
+def _method_beside_option(name_txt: str, range_txt: str, pd: _Pending) -> bool:
+    """A name-column cell with no digit, no more than four words and no analyte name, on the line that prints the
+    second labelled range option of the row above: it can only be that row's assay note, whatever its words (a
+    closed list of method words cannot name every enzyme and reagent). Never when it names an analyte."""
+    from .admin_lines import names_analyte
+
+    if not range_txt or not _labelled_option(range_txt) or not any(_labelled_option(t) for t in pd.other.get(RANGE, [])):
+        return False
+    t = name_txt.strip()
+    return bool(t) and not re.search(r"\d", t) and len(t.split()) <= 4 and not names_analyte(t)
 
 
 _OPTION_LABEL = re.compile(r"^\s*(?:male|female|males|females|men|women|m|f|adult|child|children|infant)s?\b\s*[:\-]", re.I)

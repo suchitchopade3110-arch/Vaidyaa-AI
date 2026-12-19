@@ -232,3 +232,17 @@ def test_tm_24_numbers_that_line_up_with_their_own_date_columns_are_split_and_th
     hdr = [(40, "Test"), (150, "05/01/2026"), (250, "06/02/2026"), (350, "07/03/2026"), (450, "Unit")]
     (row,) = rows_of(run([hdr, [(40, "Potassium"), (150, "4.2"), (250, "5.1"), (350, "6.9"), (450, "mmol/L")]])[0])
     assert row.text == "Potassium   6.9   mmol/L" and row.facts.value_choice == "header"
+
+
+def test_tm_25_an_assay_note_beside_the_second_sex_option_is_a_method_whatever_its_words():
+    """"Uricase   F: 2.6 - 6.0" under "Uric Acid   4.0   mg/dL   M: 3.5 - 7.2": the name-column cell is the assay note of
+    the row above (a closed list of method words cannot name every enzyme); the F option belongs to the row, so a woman's
+    interval is on the page and the registry range is never needed (S4)."""
+    hdr = [(40, "Investigation"), (300, "Result"), (372, "Units"), (448, "Reference Value")]
+    rows = [hdr, [(40, "Uric Acid"), (300, "4.0"), (372, "mg/dL"), (448, "M: 3.5 - 7.2")],
+            [(40, "Uricase"), (448, "F: 2.6 - 6.0")]]
+    (row,) = rows_of(run(rows)[0])
+    assert row.text == "Uric Acid   4.0   mg/dL   M: 3.5 - 7.2 F: 2.6 - 6.0" and row.facts.continuations == ["method", "range_option"]
+    # a name that IS an analyte is never swallowed as a note, and without a labelled option above there is no note
+    items, _ = run([hdr, [(40, "Uric Acid"), (300, "4.0"), (372, "mg/dL"), (448, "3.5 - 7.2")], [(40, "Uricase"), (448, "F: 2.6 - 6.0")]])
+    assert len(rows_of(items)) == 1 and rows_of(items)[0].text == "Uric Acid   4.0   mg/dL   3.5 - 7.2"

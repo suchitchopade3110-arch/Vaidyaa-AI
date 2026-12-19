@@ -67,21 +67,28 @@ def _attributed(warnings: list[str], name: str) -> list[str]:
     return [w for w in warnings if w.startswith(prefix)]
 
 
-def _effective_range(p: ParsedRow, sex: Optional[str]) -> tuple[Optional[float], Optional[float]]:
-    """The printed range that applies to this patient (never assumes a sex)."""
+def _effective_range(p: ParsedRow, sex: Optional[str], age: Optional[int] = None) -> tuple[Optional[float], Optional[float]]:
+    """The printed range that applies to this patient, in the units as printed: the plain range, else the option of
+    the known sex, else the age band that covers the known age, else none. It mirrors the engine's choice
+    (``evaluate._score_row``), so the range shown is the range used; it never assumes a sex or an age."""
     if p.ref_low is not None or p.ref_high is not None:
         return p.ref_low, p.ref_high
-    if p.sex_ranges and sex in p.sex_ranges:
-        return p.sex_ranges[sex]
+    if p.sex_ranges:
+        return p.sex_ranges[sex] if sex in p.sex_ranges else (None, None)
+    if p.age_ranges and age is not None:
+        band = next((b for b in p.age_ranges if b[0] <= age <= b[1]), None)
+        if band is not None:
+            return band[2], band[3]
     return None, None
 
 
 def _build_row(scored: ScoredRow, *, origin: str, line_ids: tuple[int, ...], geometry: RowGeometry,
                source_text: Optional[str], located: bool, sex: Optional[str], all_warnings: list[str],
+               age: Optional[int] = None,
                confidence_override: Optional[float] = None, column_agrees: Optional[bool] = None,
                column_doubt: bool = False, ocr_page: bool = False) -> RowData:
     p = scored.parsed
-    lo, hi = _effective_range(p, sex)
+    lo, hi = _effective_range(p, sex, age)
     # a column-read row on an OCR page keeps the OCR reading confidence (it is not more certain than the OCR)
     ocr_conf = geometry.confidence if (origin == "ocr" or (origin == "column" and ocr_page)) else None
     conf = (confidence_override if confidence_override is not None
@@ -218,7 +225,8 @@ def _extract(file_path: str, report_type: str, sex_in: Any, age_in: Any, file_ki
             origin_is_ocr = base_origin == "ocr"
             located = geometry.bbox is not None
         row = _build_row(scored, origin=origin, line_ids=ids if file_kind != "csv" else (), geometry=geometry,
-                         source_text=src, located=located, sex=analysis.sex_used, all_warnings=analysis.warnings,
+                         source_text=src, located=located, sex=analysis.sex_used, age=analysis.age_used,
+                         all_warnings=analysis.warnings,
                          column_agrees=agree, column_doubt=doubt,
                          ocr_page=origin_is_ocr)
         key = float(min(ids)) if ids else 1e9

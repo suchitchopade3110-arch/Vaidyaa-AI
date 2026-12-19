@@ -424,12 +424,19 @@ def _age_years(n: float, unit: str) -> float:
     return n
 
 
+_REFERENCE_LABELS = {"normal", "desirable", "optimal", "reference", "ref", "expected", "healthy", "acceptable"}
+
+
 def finalize_ranges(row: ParsedRow) -> ParsedRow:
     """Derive the row's usable printed range from its labelled range options (idempotent)."""
     opts = row.range_options
     if not opts:
         return row
-    plain = next((o for o in opts if o.kind == "plain"), None)
+    plains = [o for o in opts if o.kind == "plain"]
+    # "Low <40 Normal 40-59 High >=60": the interval labelled Normal / Desirable / Reference IS the reference range; the
+    # unlabelled "<40" in front of it is the category word "Low" read as a flag, never the range
+    labelled = [o for o in plains if o.label and set(re.findall(r"[a-z]+", o.label.lower())) & _REFERENCE_LABELS]
+    plain = labelled[0] if labelled and len(plains) > 1 else (plains[0] if plains else None)
     sexes = [o for o in opts if o.kind == "sex"]
     ages = [o for o in opts if o.kind == "age"]
     row.ref_low = row.ref_high = None
@@ -876,6 +883,8 @@ def _parse_tail(tail: str, ctx: _Ctx, depth: int, allow_rows: bool = True) -> _T
                 k = _skip_sep(t, k)
                 if k >= len(t):
                     break
+                if group and _match_range(t, k, dc) is not None:
+                    break                     # "(Ref: Up to 150)": "Up to 150" is the range, "Ref:" its label
                 w, e = _next_token(t, k)
                 ws = w.strip(".,;")
                 if not (re.match(r"[A-Za-z*#]", w) or re.fullmatch(r"\d+(?:st|nd|rd|th):?", w)) \
@@ -1254,6 +1263,14 @@ def _parse_internal_inner(line: str, ctx: _Ctx, depth: int = 0) -> _Line:
         if match_analyte(" ".join(name_tokens[:-1])) is not None:
             pre_flag = [name_tokens[-1]]
             name_tokens = name_tokens[:-1]
+    # "H   Total Bilirubin   2.4 mg/dL": a flag token IN FRONT of a known analyte name is that row's printed flag (a
+    # flag-first layout), never part of the name and never the flag of the row above (FR-2.5, P3 T11)
+    if len(name_tokens) >= 2 and name_tokens[0] in ("H", "L", "HH", "LL", "\u2191", "\u2193"):
+        from .analytes import match_analyte  # local import: analytes imports nothing from here
+
+        if match_analyte(" ".join(name_tokens[1:])) is not None:
+            pre_flag = [name_tokens[0]] + pre_flag
+            name_tokens = name_tokens[1:]
     name = _clean_name(name_tokens)
     if (not name or not re.search(r"[A-Za-z]", name) or len(name_tokens) > 9 or len(name) > 70
             or re.fullmatch(r"[\W\d_]*", name)
@@ -1301,6 +1318,7 @@ def _parse_internal_inner(line: str, ctx: _Ctx, depth: int = 0) -> _Line:
             return dropped(extra, tail.unread + (1 if _result_like(norm, tokens) else 0))
 
     warnings: List[str] = []
+    range_unreadable = False
     if candidates:
         # FR-2.10: every candidate is named, so a clinician sees which numbers were on the line
         warnings.append(f"{name}: values {' and '.join(fmt_num(c) for c in candidates)} are all printed here; "
@@ -1309,6 +1327,7 @@ def _parse_internal_inner(line: str, ctx: _Ctx, depth: int = 0) -> _Line:
         for w in tail.leftovers:
             if re.search(r"\d", w) and not re.fullmatch(r"[A-Za-z]+\d*", w.strip(".,;")):
                 warnings.append(f"{name}: could not interpret '{w}' (reference range unreadable)")
+                range_unreadable = True
                 break
     unit = tail.unit if tail.unit is not None else bracket_unit
     ref_unit = tail.ref_unit
@@ -1322,7 +1341,7 @@ def _parse_internal_inner(line: str, ctx: _Ctx, depth: int = 0) -> _Line:
         name=name, value=value, qualifier=qualifier, text_value=text_value, unit=unit,
         printed_flag=normalize_flag(pre_flag + tail.flag_words), source=ctx.source, line=line, ref_unit=ref_unit,
         warnings=warnings, range_options=list(tail.options), candidates=candidates, ambiguity=ambiguity,
-        section=ctx.section, result_range=found.result_range, note=note,
+        section=ctx.section, result_range=found.result_range, note=note, range_unreadable=range_unreadable,
     )
     finalize_ranges(row)
     return _Line(rows=[row] + extra, kind="rows", unread=tail.unread)

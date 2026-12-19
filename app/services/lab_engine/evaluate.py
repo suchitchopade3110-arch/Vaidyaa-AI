@@ -449,26 +449,35 @@ def _score_row(p: ParsedRow, sex: Optional[str], age: Optional[int], warnings: L
                             "negative value is not physiologically possible", "invalid", ref_txt)
 
     # ---- printed range: sex-labelled, age-labelled, interpretation-only ---------------------------------
+    # A report that printed options but none for THIS patient (sex or age unknown, or no option for the known sex /
+    # age) gives no range at all: the registry range is never substituted for a printed one (S4, plans/P3.md 4.8).
     printed_range_unusable = False
+    no_registry_fallback = bool(p.range_unreadable)
+    range_part = False
     if lo is None and hi is None and p.sex_ranges:
         if sex is not None and sex in p.sex_ranges:
             lo, hi = p.sex_ranges[sex]
         elif sex is None:
             warnings.append(f"{name}: the report prints sex-specific ranges and the patient's sex was not provided")
-            printed_range_unusable = True
+            printed_range_unusable = no_registry_fallback = True
+        else:
+            warnings.append(f"{name}: printed range for this patient's sex/age not found (the report prints "
+                            f"{'/'.join(sorted(p.sex_ranges))} only)")
+            printed_range_unusable = no_registry_fallback = range_part = True
     if lo is None and hi is None and p.age_ranges and not printed_range_unusable:
         if age is None:
             warnings.append(f"{name}: the report prints age-specific ranges and the patient's age was not provided")
-            printed_range_unusable = True
+            printed_range_unusable = no_registry_fallback = True
         else:
             band = next((b for b in p.age_ranges if b[0] <= age <= b[1]), None)
             if band is not None:
                 lo, hi, strict_lo, strict_hi = band[2], band[3], band[4], band[5]
             else:
-                warnings.append(f"{name}: none of the printed age-specific ranges covers age {age}")
-                printed_range_unusable = True
+                warnings.append(f"{name}: printed range for this patient's sex/age not found (none of the printed "
+                                f"age-specific ranges covers age {age})")
+                printed_range_unusable = no_registry_fallback = range_part = True
     elif lo is None and hi is None and p.age_ranges and p.sex_ranges:
-        printed_range_unusable = True
+        printed_range_unusable = no_registry_fallback = True
     if lo is None and hi is None and p.interpretive_only:
         warnings.append(f"{name}: the printed ranges are interpretation categories (e.g. deficient / borderline), "
                         "not a reference range")
@@ -563,7 +572,7 @@ def _score_row(p: ParsedRow, sex: Optional[str], age: Optional[int], warnings: L
     range_source = "none"
     if has_printed:
         range_source = "report"
-    elif analyte is not None:
+    elif analyte is not None and not no_registry_fallback:
         rng, reason = analyte.registry_range(sex, age)
         if rng is not None:
             lo, hi = rng
@@ -573,7 +582,7 @@ def _score_row(p: ParsedRow, sex: Optional[str], age: Optional[int], warnings: L
                 notes.append("printed range not applicable; registry range used")
         elif not info_only:
             warnings.append(f"{name}: no reference range ({reason})")
-    else:
+    elif analyte is None:
         warnings.append(f"{name}: no reference range (not in reference table)")
 
     # ---- flag ---------------------------------------------------------------
@@ -628,10 +637,12 @@ def _score_row(p: ParsedRow, sex: Optional[str], age: Optional[int], warnings: L
                 warnings.append(f"{name}: flagged abnormal by the report but direction/range unknown")
         elif flag == "NORMAL":
             if pdir:
+                # the computed flag decides (P3 T11, 4.8.4): a printed H / L on a value inside the printed range is a
+                # conflict for the clinician (NR-FLAG), not a finding; a printed critical (HH / LL) is never lowered (S3)
                 discrepancy = f"report flag {pf} but the value is within the reference range"
                 warnings.append(f"{name}: {discrepancy}")
-                flag = f"CRITICAL_{pdir}" if pcrit else pdir
                 if pcrit:
+                    flag = f"CRITICAL_{pdir}"
                     critical = {"direction": "above" if pdir == "HIGH" else "below", "limit": None,
                                 "message": "Report flagged this result critical", "priority": 1}
             else:
@@ -667,7 +678,7 @@ def _score_row(p: ParsedRow, sex: Optional[str], age: Optional[int], warnings: L
         parsed=p, analyte_key=analyte_key, display_name=name, value=value_c, unit=unit_out,
         note="; ".join(n for n in notes if n), ref_low=lo, ref_high=hi, range_source=range_source, flag=flag,
         value_type=value_type, critical=critical, discrepancy=discrepancy, severity=severity,
-        pct_deviation=pct, reference_text=reference_text, qualifier=qualifier, text_value=None,
+        pct_deviation=pct, reference_text=reference_text, qualifier=qualifier, text_value=None, range_part=range_part,
     )
 
 

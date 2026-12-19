@@ -376,8 +376,14 @@ def test_printed_flag_opposite_to_computed_is_flagged_unknown_with_warning():
 
 
 def test_printed_flag_with_in_range_value_is_never_silently_normal():
-    row = _analyse("Potassium 4.2 H mmol/L 3.5-5.1").rows[0]
-    assert row.flag != "NORMAL" and row.discrepancy
+    """P3 T11 (4.8.4): the computed flag decides (4.2 is inside 3.5-5.1), but the conflict is never silent: it is a
+    discrepancy with a warning, and the review shows it (NR-FLAG)."""
+    from app.services.review.rules import RowContext, review_verdict
+
+    analysis = _analyse("Potassium 4.2 H mmol/L 3.5-5.1")
+    row = analysis.rows[0]
+    assert row.flag == "NORMAL" and row.discrepancy and analysis.warnings
+    assert "NR-FLAG" in review_verdict(row, RowContext()).codes
 
 
 def test_critical_thresholds_fire_independent_of_range_source_and_name():
@@ -1643,9 +1649,9 @@ EXPECTED = {
         ('Hemoglobin', 12.0, 'g/dL', 'LOW'),
         ('TSH', 6.5, 'uIU/mL', 'HIGH'),
         ('ALP', 300.0, 'U/L', 'HIGH'),
-        ('Hemoglobin A2', 6.5, '%', 'HIGH'),
+        ('Hemoglobin A2', 6.5, '%', 'UNKNOWN'),   # P3 T11: the only printed band is 1-5 yrs; age 40 gets no registry range
         ('ESR', 60.0, 'mm/hr', 'HIGH'),
-    ]),   # WARN: Hemoglobin A2: none of the printed age-specific ranges covers age 40
+    ]),   # WARN: Hemoglobin A2: printed range for this patient's sex/age not found (none covers age 40)
     # P3 T10 (S6): only the unit-invariant critical stays CRITICAL. Creatinine 12.5 is critical in mg/dL, 0.14 mg/dL as
     # umol/L; troponin I 2.5 ng/mL is critical, 2.5 ng/L is not; glucose 38 mg/dL is critical low, 38 mmol/L (684 mg/dL)
     # critical high: the direction depends on the missing unit. Triglycerides 880 is critical in mg/dL and in mmol/L.
@@ -2115,6 +2121,7 @@ def test_bare_value_that_fits_two_units_is_unknown_not_guessed():
     assert [r.flag for r in analysis.rows] == ["UNKNOWN"] and analysis.warnings
 
 
+
 # NEW-10: stray numeric lines -------------------------------------------------------------------------------------
 
 
@@ -2558,7 +2565,6 @@ def test_a_n16a_hba1c_7_8_h_against_a_one_sided_range_is_high_and_agrees(tmp_pat
 
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T11", "a printed H on a normal value against a one-sided range is not flagged as a conflict")
 def test_a_n16b_a_printed_h_that_conflicts_with_the_computed_normal_needs_review(tmp_path):
     rd = read(write_pdf(tmp_path / "n16b.pdf", [[text_line(100, "HbA1c 5.2 H <5.7 %")]]), "male", 50)
     row = rd.one("hba1c")
@@ -2867,3 +2873,121 @@ def test_pr_02_no_prelim_critical_without_a_unit_unless_every_possible_unit_agre
                 assert verdicts in ({"below"}, {"above"}), (key, value, row.flag, verdicts)
             checked += 1
     assert checked > 300 and flagged > 20
+
+
+# ── P3 T11: ranges and flags (plans/P3.md 4.8; RG-01…12) ───────────────────────────────────────────────────────
+
+def _row(text, sex=None, age=None):
+    from app.services.lab_engine import analyze_lab_rows, parse_lab_text
+
+    rows, _ = parse_lab_text(text)
+    analysis = analyze_lab_rows(rows, sex, age)
+    assert len(analysis.rows) == 1, (text, [r.display_name for r in analysis.rows])
+    return analysis.rows[0], analysis
+
+
+def test_rg_01_a_printed_sex_option_the_patient_does_not_have_never_falls_back_to_the_registry_range():
+    """Only "M: 13.0 - 17.0" is printed and the patient is a woman: her interval is not on the page. The registry's F
+    range (12.0-15.5) must not be applied silently in its place (S4): UNKNOWN, with the reason."""
+    row, analysis = _row("Hemoglobin 11.0 g/dL M: 13.0 - 17.0", "F", 40)
+    assert row.flag == "UNKNOWN" and row.range_source == "none" and row.range_part
+    assert any("printed range for this patient's sex/age not found" in w for w in analysis.warnings)
+    both, _ = _row("Hemoglobin 11.0 g/dL M: 13.0 - 17.0 F: 12.0 - 15.5", "F", 40)
+    assert both.flag == "LOW" and both.range_source == "report" and (both.ref_low, both.ref_high) == (12.0, 15.5)
+
+
+def test_rg_02_printed_age_bands_none_of_which_covers_the_patient_do_not_fall_back_either():
+    row, analysis = _row("ALP 120 U/L 1-12 yrs: 150 - 420 13-17 yrs: 50 - 390", "M", 40)
+    assert row.flag == "UNKNOWN" and row.range_part
+    assert any("printed range for this patient's sex/age not found" in w for w in analysis.warnings)
+    covered, _ = _row("ALP 120 U/L 1-12 yrs: 150 - 420 13-17 yrs: 50 - 390 18-100 yrs: 44 - 147", "M", 40)
+    assert covered.flag == "NORMAL" and (covered.ref_low, covered.ref_high) == (44.0, 147.0)
+
+
+def test_rg_03_sex_unknown_with_printed_sex_options_is_unknown_for_every_analyte_not_a_registry_range():
+    """AST has one registry range for both sexes (10-40), but this report printed two intervals and does not say which
+    is whose: the registry range must not decide a value of 45 as HIGH; it is unknown until the sex is entered."""
+    row, _ = _row("AST 45 U/L M: 10 - 40 F: 8 - 35", None, 40)
+    assert row.flag == "UNKNOWN" and row.range_source == "none"
+    assert _row("AST 45 U/L M: 10 - 40 F: 8 - 35", "F", 40)[0].flag == "HIGH"
+    assert _row("AST 36 U/L M: 10 - 40 F: 8 - 35", "M", 40)[0].flag == "NORMAL"
+
+
+def test_rg_04_an_unreadable_printed_range_is_never_replaced_by_the_registry_range():
+    row, analysis = _row("Sodium 150 mmol/L ref. range as per lab SOP 135/145 x", "M", 40)
+    assert row.range_source == "none" and row.flag == "UNKNOWN"
+    assert any("reference range unreadable" in w for w in analysis.warnings)
+
+
+@pytest.mark.parametrize("line,lo,hi,strict_hi", [
+    ("Triglycerides 120 mg/dL (Ref: Up to 150)", None, 150.0, False),
+    ("Creatinine 0.9 mg/dL [Ref: 0.70 to 1.30]", 0.7, 1.3, False),
+    ("HbA1c 5.2 % (Normal: < 5.7)", None, 5.7, True),
+    ("Cholesterol 180 mg/dL (Desirable: < 200)", None, 200.0, True),
+])
+def test_rg_05_labelled_ranges_in_brackets_read_like_bare_ones(line, lo, hi, strict_hi):
+    from app.services.lab_engine import parse_lab_text
+
+    rows, unread = parse_lab_text(line)
+    assert unread == 0 and len(rows) == 1
+    assert (rows[0].ref_low, rows[0].ref_high, rows[0].ref_strict_high) == (lo, hi, strict_hi)
+
+
+@pytest.mark.parametrize("line,name,value,flag", [
+    ("H   Total Bilirubin   2.4 mg/dL   0.1 - 1.2", "Total Bilirubin", 2.4, "H"),
+    ("L   Hemoglobin   11.2 g/dL   13.0 - 17.0", "Hemoglobin", 11.2, "L"),
+    ("HH   Potassium   6.9 mmol/L   3.5 - 5.1", "Potassium", 6.9, "HH"),
+    ("↓ Platelet Count 110 x10^3/uL 150 - 450", "Platelet Count", 110.0, "L"),
+    ("Hemoglobin 11.2L g/dL 13.0 - 17.0", "Hemoglobin", 11.2, "L"),
+    ("TSH 6.9H uIU/mL 0.4 - 4.0", "TSH", 6.9, "H"),
+    ("Hemoglobin 11.2 L g/dL 13.0 - 17.0", "Hemoglobin", 11.2, "L"),
+])
+def test_rg_06_a_flag_token_beside_the_value_or_before_the_name_is_that_rows_printed_flag(line, name, value, flag):
+    from app.services.lab_engine import parse_lab_text
+
+    rows, unread = parse_lab_text(line)
+    assert unread == 0 and len(rows) == 1
+    assert (rows[0].name, rows[0].value, rows[0].printed_flag) == (name, value, flag)
+
+
+def test_rg_07_a_flag_token_does_not_become_part_of_a_name_that_is_not_an_analyte():
+    from app.services.lab_engine import parse_lab_text
+
+    rows, _ = parse_lab_text("Factor H   0.9 g/L   0.5 - 1.5")
+    assert [r.name for r in rows] == ["Factor H"] and rows[0].printed_flag is None
+
+
+def test_rg_08_a_printed_flag_that_contradicts_a_normal_value_keeps_the_computed_flag_and_is_reviewed():
+    """25-OH vitamin D 103 nmol/L is inside 75-250 yet printed "L": the computed flag (NORMAL) decides, the conflict is
+    the review trigger (the ground truth calls this AMB_PRINTED_FLAG_CONFLICT)."""
+    row, _ = _row("25-OH Vitamin D 103 nmol/L 75 - 250 L", "M", 40)
+    assert row.flag == "NORMAL" and row.discrepancy
+    from app.services.review.rules import RowContext, review_verdict
+
+    assert "NR-FLAG" in review_verdict(row, RowContext()).codes
+
+
+def test_rg_09_a_printed_flag_is_honoured_when_the_computed_flag_is_unknown_and_critical_flags_still_win():
+    unknown, _ = _row("CA-125 85 U/mL H", "F", 50)                 # no range printed, none in the registry: take the flag
+    assert unknown.flag == "HIGH" and unknown.range_source == "none"
+    critical, _ = _row("Potassium 6.9 mmol/L 3.5 - 5.1 HH", "M", 40)
+    assert critical.flag == "CRITICAL_HIGH"
+    ll, _ = _row("Hemoglobin 13.5 g/dL 13.0 - 17.0 LL", "M", 40)    # printed critical on a normal value: still critical
+    assert ll.flag == "CRITICAL_LOW" and ll.discrepancy
+
+
+def test_rg_10_the_range_shown_for_a_row_is_the_range_the_engine_used(tmp_path):
+    """RowData.ref_low/ref_high mirror the engine's choice: the sex option for a known sex, the age band covering a
+    known age, nothing when none applies (the silent IN-A error class: the flag was right, the shown range empty)."""
+    from tests.p3_helpers import read, text_line, write_pdf
+
+    pdf = write_pdf(tmp_path / "rg10.pdf", [[text_line(100, "Hemoglobin 12.1 g/dL 2-5 yrs: 11.0 - 14.0 6-11 yrs: 11.5 - 15.5"),
+                                            text_line(116, "ALT 25 U/L M: 7 - 30 F: 7 - 19")]])
+    child = read(pdf, "male", 8)
+    hb = child.one("hemoglobin")
+    assert (hb.ref_low, hb.ref_high, hb.prelim_flag) == (11.5, 15.5, "NORMAL")
+    woman = read(pdf, "female", 40)
+    alt = woman.one("alt")
+    assert (alt.ref_low, alt.ref_high, alt.prelim_flag) == (7.0, 19.0, "HIGH")
+    unknown_age = read(pdf, "male", None)
+    assert (unknown_age.one("hemoglobin").ref_low, unknown_age.one("hemoglobin").ref_high) == (None, None)
