@@ -9,24 +9,25 @@ const API_BASE = `${window.location.origin}/api/v1`;
 const PIPELINE_ICONS = { claim: '◎', report: '▤', image: '⬡' };
 const PIPELINE_LABELS = { claim: 'Claim', report: 'Report', image: 'Image' };
 
-// Map backend status values to frontend display statuses
+// Map backend job status (GET /api/v1/jobs) to a display status. The list
+// carries the job's outcome (queued / running / completed / failed /
+// low_quality), not a claim verdict, so a finished job is "completed" — not
+// "verified", which would read as a clinical claim being confirmed. Report
+// jobs keep their P2 states (extracting, awaiting_review, scoring): never
+// "completed" for them, and an unknown state reads as pending.
 function mapStatus(pipeline, statusVal) {
-  if (!statusVal) return 'pending';
-  const s = statusVal.toLowerCase();
-  if (s === 'verified' || s === 'success') return 'verified';
-  if (s === 'processing' || s === 'started') return 'processing';
-  if (s === 'pending') return 'pending';
-  if (s === 'refuted' || s === 'contradicted') return 'refuted';
-  if (s === 'uncertain' || s === 'insufficient_evidence') return 'uncertain';
-  if (s === 'failed' || s === 'failure') return 'failed';
-  return 'pending';
+  const s = String(statusVal || '').toLowerCase();
+  if (s === 'low_quality' || s === 'cancelled') return 'failed';
+  return normalizeJobStatus(s, 'pending');
 }
 
-function StatCard({ icon, label, value, color, sub }) {
+const IN_PROGRESS = ['processing', 'extracting', 'scoring'];
+
+function StatCard({ icon, label, value, color, sub, testId }) {
   return (
-    <div style={{
+    <div data-testid={testId} style={{
       background: 'var(--bg-surface)', border: '1px solid var(--border)',
-      borderRadius: '10px', padding: '18px 20px', flex: 1, minWidth: 0,
+      borderRadius: '10px', padding: '18px 20px', flex: '1 1 150px', minWidth: 0,
     }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
@@ -54,7 +55,7 @@ function QuickAction({ icon, label, sub, onClick }) {
         background: hov ? 'var(--bg-hover)' : 'var(--bg-surface)',
         border: `1px solid ${hov ? 'oklch(0.46 0.19 145 / 0.35)' : 'var(--border)'}`,
         borderRadius: '10px', padding: '16px', cursor: 'pointer',
-        textAlign: 'left', flex: 1, transition: 'all 0.18s ease',
+        textAlign: 'left', flex: '1 1 160px', transition: 'all 0.18s ease',
         transform: hov ? 'translateY(-1px)' : 'none',
       }}>
       <div style={{ fontSize: '20px', marginBottom: '8px' }}>{icon}</div>
@@ -67,6 +68,8 @@ function QuickAction({ icon, label, sub, onClick }) {
 function Dashboard({ onNavigate }) {
   const [health, setHealth] = useState('checking');
   const [jobs, setJobs] = useState([]);
+  const [queue, setQueue] = useState([]);          // FR-1.7: report jobs awaiting review
+  const [queueTotal, setQueueTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -81,13 +84,13 @@ function Dashboard({ onNavigate }) {
   // Fetch real jobs from the API
   useEffect(() => {
     setLoading(true);
-    fetch(`${API_BASE}/jobs?limit=20`)
+    apiFetch(`${API_BASE}/jobs?limit=20`)
       .then(res => {
         if (!res.ok) throw new Error(`API returned ${res.status}`);
         return res.json();
       })
       .then(data => {
-        const mapped = (data.jobs || []).map(j => ({
+        const toJob = j => ({
           id: j.job_id ? j.job_id.slice(0, 8) : '—',
           fullId: j.job_id,
           type: j.pipeline.includes('/') ? j.pipeline.split('/')[0] : j.pipeline,
@@ -95,28 +98,34 @@ function Dashboard({ onNavigate }) {
           created: j.created_at ? new Date(j.created_at).toLocaleString() : '—',
           desc: `${j.pipeline} analysis`,
           celeryId: j.celery_task_id,
-        }));
-        setJobs(mapped);
+        });
+        setJobs((data.jobs || []).map(toJob));
+        const waiting = (data.review_queue || []).map(toJob);
+        setQueue(waiting);
+        setQueueTotal(Number.isFinite(data.review_queue_total) ? data.review_queue_total : waiting.length);
         setLoading(false);
       })
       .catch(err => {
         console.warn('Jobs API unavailable, no jobs to show:', err.message);
         setJobs([]);
+        setQueue([]);
+        setQueueTotal(0);
         setLoading(false);
       });
   }, []);
 
   const counts = {
     total:      jobs.length,
-    verified:   jobs.filter(j => j.status === 'verified').length,
-    processing: jobs.filter(j => j.status === 'processing').length,
+    completed:  jobs.filter(j => j.status === 'completed').length,
+    processing: jobs.filter(j => IN_PROGRESS.includes(j.status)).length,
     failed:     jobs.filter(j => j.status === 'failed').length,
   };
+  const openReview = (job) => onNavigate('report', { reviewJobId: job.fullId });
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>Dashboard</h1>
           <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0' }}>Overview of your AI medical analysis pipeline</p>
@@ -136,11 +145,44 @@ function Dashboard({ onNavigate }) {
 
       {/* Stats row */}
       <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+        <StatCard icon="◬" label="Awaiting review" value={queueTotal} color={queueTotal ? TONE.warn : undefined}
+          sub={queueTotal ? 'reports to check before scoring' : 'nothing to review'} testId="stat-awaiting-review" />
         <StatCard icon="◎" label="Total Jobs" value={counts.total} sub="from database" />
-        <StatCard icon="✓" label="Verified" value={counts.verified} color="oklch(0.46 0.19 145)" sub="claims & reports" />
+        <StatCard icon="✓" label="Completed" value={counts.completed} color="oklch(0.46 0.19 145)" sub="analyses finished" />
         <StatCard icon="↻" label="Processing" value={counts.processing} color="oklch(0.46 0.19 145)" sub="in pipeline" />
         <StatCard icon="!" label="Failed" value={counts.failed} color="oklch(0.65 0.20 25)" sub="need attention" />
       </div>
+
+      {/* Review queue (FR-1.7) */}
+      {queue.length > 0 && (
+        <section aria-labelledby="review-queue-title" data-testid="review-queue">
+          <div id="review-queue-title" style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '12px' }}>
+            Awaiting review: {queueTotal}
+          </div>
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {queue.map(job => (
+              <li key={job.fullId} style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap',
+                padding: '12px 14px', background: 'var(--bg-surface)', border: '1px solid var(--border)',
+                borderLeft: `4px solid ${TONE.warnBorder}`, borderRadius: '8px',
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', minWidth: 0 }}>
+                  <StatusBadge status="awaiting_review" />
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 600 }}>Report {job.id}</span>
+                  <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{job.created}</span>
+                </div>
+                <Button type="button" onClick={() => openReview(job)} aria-label={`Review report ${job.id}`}
+                  data-testid={`review-job-${job.fullId}`} style={{ fontSize: '12px', padding: '7px 14px' }}>
+                  Review →
+                </Button>
+              </li>
+            ))}
+          </ul>
+          {queueTotal > queue.length && (
+            <div style={{ marginTop: '8px', fontSize: '12px', color: 'var(--text-muted)' }}>Showing the newest {queue.length} of {queueTotal}.</div>
+          )}
+        </section>
+      )}
 
       {/* Quick actions */}
       <div>
@@ -159,7 +201,7 @@ function Dashboard({ onNavigate }) {
         </div>
         <div style={{
           background: 'var(--bg-surface)', border: '1px solid var(--border)',
-          borderRadius: '10px', overflow: 'hidden',
+          borderRadius: '10px', overflowX: 'auto',
         }}>
           {jobs.length === 0 && !loading ? (
             <div style={{ padding: '32px', textAlign: 'center' }}>
@@ -219,14 +261,20 @@ function JobRow({ job, last, onNavigate }) {
       <td style={{ padding: '12px 16px' }}><StatusBadge status={job.status} /></td>
       <td style={{ padding: '12px 16px', fontSize: '12px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{job.created}</td>
       <td style={{ padding: '12px 16px' }}>
-        <button onClick={() => onNavigate(pageMap[job.type] || 'jobs')}
+        {/* Report jobs open in the analyzer at their stored state (review, progress or result). */}
+        <button type="button"
+          onClick={() => (job.type === 'report' && job.fullId
+            ? onNavigate('report', { reviewJobId: job.fullId })
+            : onNavigate(pageMap[job.type] || 'jobs'))}
+          aria-label={`${job.status === 'awaiting_review' ? 'Review' : 'View'} ${PIPELINE_LABELS[job.type] || job.type} job ${job.id}`}
           style={{
-            background: 'transparent', border: '1px solid var(--border)',
-            borderRadius: '5px', padding: '5px 10px', cursor: 'pointer',
-            fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 600,
+            background: job.status === 'awaiting_review' ? 'oklch(0.46 0.19 145)' : 'transparent',
+            border: job.status === 'awaiting_review' ? 'none' : '1px solid var(--border)',
+            borderRadius: '5px', padding: '5px 10px', cursor: 'pointer', whiteSpace: 'nowrap',
+            fontSize: '11px', color: job.status === 'awaiting_review' ? '#fff' : 'var(--text-secondary)', fontWeight: 600,
             transition: 'all 0.15s',
           }}>
-          View →
+          {job.status === 'awaiting_review' ? 'Review →' : 'View →'}
         </button>
       </td>
     </tr>

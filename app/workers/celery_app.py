@@ -31,6 +31,7 @@ celery_app.conf.update(
         "app.workers.image_tasks.*": {"queue": "images"},
         "app.workers.report_tasks.*": {"queue": "reports"},
         "app.workers.pipeline_tasks.analyze_report_task": {"queue": "reports"},
+        "app.workers.pipeline_tasks.score_report_task": {"queue": "reports"},
         "app.workers.pipeline_tasks.analyze_image_task": {"queue": "images"},
         "app.workers.pipeline_tasks.verify_claim_task": {"queue": "claims"},
     }

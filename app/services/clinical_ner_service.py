@@ -145,13 +145,18 @@ def detect_report_type(text: str) -> str:
     return "urinalysis" if hits >= 2 else "lab"
 
 
-def run_urinalysis_pipeline(text: str) -> dict[str, Any]:
-    """Urinalysis NER + pattern extraction + RAG evidence."""
+def extract_urine_entities(text: str) -> dict[str, Any]:
+    """Urinalysis entities from report text: Groq NER, regex fallback. No patterns, no knowledge-base query."""
     try:
         raw = _call_groq(URINE_NER_PROMPT.format(text=text[:12000]))
-        entities = _normalize_urine_entities(_parse_json(raw))
+        return _normalize_urine_entities(_parse_json(raw))
     except Exception:
-        entities = _extract_urine_entities_regex(text)
+        return _extract_urine_entities_regex(text)
+
+
+def run_urinalysis_pipeline(text: str) -> dict[str, Any]:
+    """Urinalysis NER + pattern extraction + RAG evidence."""
+    entities = extract_urine_entities(text)
 
     patterns = _apply_urine_pattern_rules(entities)
     entities["detected_patterns"] = patterns
@@ -225,14 +230,18 @@ def _extract_urine_entities_regex(text: str) -> dict[str, Any]:
     lowered = text.lower()
 
     def value_for(label: str) -> str:
+        # a label is the START of a line ("Ph: 0422-2345678" is a telephone number, not a urine pH: P3 T09, FR-2.9)
         patterns = [
-            rf"{label}\s*[:\-]?\s*([a-z0-9.+/\- ]+)",
-            rf"{label.replace('_', ' ')}\s*[:\-]?\s*([a-z0-9.+/\- ]+)",
+            rf"(?m)^[ \t]*{label}\b[ \t]*[:\-]?[ \t]*([a-z0-9.+/\- ]+)",
+            rf"(?m)^[ \t]*{label.replace('_', ' ')}\b[ \t]*[:\-]?[ \t]*([a-z0-9.+/\- ]+)",
         ]
         for pattern in patterns:
             match = re.search(pattern, lowered)
             if match:
-                return match.group(1).split(",")[0].split(";")[0].strip()
+                value = match.group(1).split(",")[0].split(";")[0].strip()
+                if label == "ph" and not re.fullmatch(r"\d{1,2}(?:\.\d+)?", value):
+                    continue                  # a pH is one number (3-10); anything else on a "pH" line is not a pH
+                return value
         return ""
 
     def flag(value: str, normal_values: tuple[str, ...] = ("negative", "absent", "normal", "trace")) -> str:
@@ -323,6 +332,16 @@ def _apply_urine_pattern_rules(entities: dict[str, Any]) -> list[str]:
     if wbc_value > 5 and "negative" in nitrite:
         patterns.append("Renal_TB_suspected")
     return patterns
+
+
+def apply_urine_pattern_rules(entities: dict[str, Any]) -> list[str]:
+    """Urinalysis pattern rules (UTI, DKA, ...) over urine entities. Public so the confirmed-rows scorer can call it."""
+    return _apply_urine_pattern_rules(entities)
+
+
+def urine_features(entities: dict[str, Any]) -> dict[str, Any]:
+    """Feature vector of urine entities (public wrapper for the confirmed-rows scorer)."""
+    return _urine_to_features(entities)
 
 
 def _value(container: dict[str, Any], key: str) -> str:

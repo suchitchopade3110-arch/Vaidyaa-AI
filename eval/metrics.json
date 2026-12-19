@@ -1,0 +1,4499 @@
+{
+  "corpus": {
+    "dev": {
+      "fingerprint": "c61d5a55a1420d109ec034dd74863af5fb2ef82c911e517085d1b792230db7d4",
+      "n": 240,
+      "reports": 240,
+      "seed": 20261119
+    },
+    "heldout": {
+      "fingerprint": "aef3360861731fba2b7877338125b8d6f805a4ef2badf5fa2dd369f6cdfdba52",
+      "n": 80,
+      "reports": 80,
+      "seed": 61700529
+    },
+    "test": {
+      "fingerprint": "c79cdd7cb3ad4b00ca810dd6d31f732ea6e98caee717d21d6cd6f2f0f742073b",
+      "n": 80,
+      "reports": 80,
+      "seed": 20261119
+    }
+  },
+  "diagnostics": {
+    "dev": {
+      "csv": {
+        "M5_oracle": {
+          "ci_high": 0.9999999999999999,
+          "ci_low": 0.7719046276458016,
+          "den": 13,
+          "num": 13,
+          "value": 1.0
+        },
+        "M5_oracle_clinical": {
+          "ci_high": 0.9999999999999999,
+          "ci_low": 0.7719046276458016,
+          "den": 13,
+          "num": 13,
+          "value": 1.0
+        },
+        "M5_pre": {
+          "ci_high": 0.9567418216419186,
+          "ci_low": 0.5776536898051745,
+          "den": 13,
+          "num": 11,
+          "value": 0.8461538461538461
+        },
+        "P_BOX": {
+          "ci_high": null,
+          "ci_low": null,
+          "den": 0,
+          "num": 0,
+          "value": null
+        },
+        "R_NR": {
+          "ci_high": 0.9285207872478909,
+          "ci_low": 0.40927543031016883,
+          "den": 8,
+          "num": 6,
+          "value": 0.75
+        },
+        "field_accuracy": {
+          "flag": {
+            "ci_high": 0.9741447443208604,
+            "ci_low": 0.9436769871208122,
+            "den": 627,
+            "num": 603,
+            "value": 0.9617224880382775
+          },
+          "name": {
+            "ci_high": 0.9924302386923037,
+            "ci_low": 0.9729470228758804,
+            "den": 627,
+            "num": 618,
+            "value": 0.9856459330143541
+          },
+          "range": {
+            "ci_high": 0.66066563364895,
+            "ci_low": 0.5850379386713593,
+            "den": 627,
+            "num": 391,
+            "value": 0.6236044657097288
+          },
+          "unit": {
+            "ci_high": 1.0,
+            "ci_low": 0.9939105796440909,
+            "den": 627,
+            "num": 627,
+            "value": 1.0
+          },
+          "value": {
+            "ci_high": 1.0,
+            "ci_low": 0.9939105796440909,
+            "den": 627,
+            "num": 627,
+            "value": 1.0
+          }
+        },
+        "headline_confusion": {
+          "abnormal>abnormal": 5,
+          "critical>critical": 5,
+          "normal>abnormal": 1,
+          "normal>normal": 2
+        },
+        "invented_by_decoy": {
+          "csv_metadata": 9
+        },
+        "match_rules": {
+          "K": 618,
+          "N": 9
+        },
+        "omitted_by_feature": {},
+        "per_family_M3": {
+          "GEN-CSV": {
+            "ci_high": 0.633250938748185,
+            "ci_low": 0.5574936207361665,
+            "den": 641,
+            "num": 382,
+            "value": 0.5959438377535101
+          }
+        },
+        "pre_review_confusion": {
+          "abnormal>abnormal": 5,
+          "critical>critical": 5,
+          "normal>abnormal": 2,
+          "normal>normal": 1
+        },
+        "precision": {
+          "ci_high": 0.992537607783899,
+          "ci_low": 0.9733266566841292,
+          "den": 636,
+          "num": 627,
+          "value": 0.9858490566037735
+        },
+        "recall": {
+          "ci_high": 0.9966161283407443,
+          "ci_low": 0.9816151451494018,
+          "den": 632,
+          "num": 627,
+          "value": 0.9920886075949367
+        },
+        "review_actions": {
+          "accepted": 591,
+          "added": 5,
+          "deleted": 9,
+          "edited": 36
+        },
+        "review_all_jobs": 0,
+        "status": {
+          "ok": 13
+        },
+        "top_error_signatures": [
+          [
+            "range",
+            217
+          ],
+          [
+            "range+flag",
+            15
+          ],
+          [
+            "flag",
+            4
+          ],
+          [
+            "name",
+            4
+          ],
+          [
+            "name+range+flag",
+            4
+          ],
+          [
+            "name+flag",
+            1
+          ]
+        ]
+      },
+      "native": {
+        "M5_oracle": {
+          "ci_high": 0.9629101598930689,
+          "ci_low": 0.8991533577117692,
+          "den": 227,
+          "num": 213,
+          "value": 0.9383259911894273
+        },
+        "M5_oracle_clinical": {
+          "ci_high": 1.0,
+          "ci_low": 0.9833588869160719,
+          "den": 227,
+          "num": 227,
+          "value": 1.0
+        },
+        "M5_pre": {
+          "ci_high": 0.652262755993107,
+          "ci_low": 0.5253483204983421,
+          "den": 227,
+          "num": 134,
+          "value": 0.5903083700440529
+        },
+        "P_BOX": {
+          "ci_high": 0.9998910613362224,
+          "ci_low": 0.9985527359364688,
+          "den": 5035,
+          "num": 5033,
+          "value": 0.9996027805362463
+        },
+        "R_NR": {
+          "ci_high": 0.8417781170556009,
+          "ci_low": 0.7248347478746422,
+          "den": 185,
+          "num": 146,
+          "value": 0.7891891891891892
+        },
+        "field_accuracy": {
+          "flag": {
+            "ci_high": 0.9163322845718356,
+            "ci_low": 0.9004358712537421,
+            "den": 5049,
+            "num": 4588,
+            "value": 0.9086947910477322
+          },
+          "name": {
+            "ci_high": 0.9641312425599873,
+            "ci_low": 0.9531744037330956,
+            "den": 5049,
+            "num": 4842,
+            "value": 0.9590017825311943
+          },
+          "range": {
+            "ci_high": 0.8717693986779844,
+            "ci_low": 0.8527734214037797,
+            "den": 5049,
+            "num": 4355,
+            "value": 0.8625470390176273
+          },
+          "unit": {
+            "ci_high": 0.8892274208498322,
+            "ci_low": 0.8713347363679279,
+            "den": 5049,
+            "num": 4446,
+            "value": 0.8805704099821747
+          },
+          "value": {
+            "ci_high": 0.9722472995670252,
+            "ci_low": 0.9624742899566491,
+            "den": 5049,
+            "num": 4886,
+            "value": 0.9677163794810854
+          }
+        },
+        "headline_confusion": {
+          "abnormal>abnormal": 85,
+          "abnormal>normal": 3,
+          "abnormal>unknown": 15,
+          "critical>abnormal": 4,
+          "critical>critical": 41,
+          "critical>unknown": 10,
+          "normal>normal": 55,
+          "normal>unknown": 14
+        },
+        "invented_by_decoy": {
+          "end_of_report": 20,
+          "header_demographic": 4,
+          "header_id": 25,
+          "interpretive": 59,
+          "none": 907,
+          "page_x_of_y": 11,
+          "phone": 13,
+          "tollfree": 9
+        },
+        "match_rules": {
+          "K": 4633,
+          "N": 406,
+          "T": 10
+        },
+        "omitted_by_feature": {
+          "age_labelled_range": 6,
+          "csf": 14,
+          "csf_report": 14,
+          "cumulative": 9,
+          "flag_column": 50,
+          "flag_first": 6,
+          "form_style": 169,
+          "glued_flag": 626,
+          "header_unit": 1,
+          "indian_grouping": 3,
+          "interpretive_range": 4,
+          "interpretive_table": 27,
+          "method_column": 2,
+          "method_line": 169,
+          "method_under_name": 185,
+          "mixed_specimen": 21,
+          "none": 2,
+          "paediatric": 161,
+          "plain_table": 7,
+          "qualifier": 6,
+          "qualitative_result": 2,
+          "range_absent": 1,
+          "serology": 54,
+          "serology_report": 54,
+          "sex_labelled_range": 134,
+          "si": 95,
+          "technology_column": 531,
+          "titre": 45,
+          "two_per_line": 97,
+          "unit_in_brackets": 1,
+          "unitless_count": 1,
+          "unlabelled_multivalue": 1,
+          "urine_only": 6,
+          "urine_section": 21,
+          "western_grouping": 1
+        },
+        "per_family_M3": {
+          "G01": {
+            "ci_high": 0.21431457760996536,
+            "ci_low": 0.1349600161627923,
+            "den": 345,
+            "num": 59,
+            "value": 0.17101449275362318
+          },
+          "G02": {
+            "ci_high": 0.913299172112109,
+            "ci_low": 0.8492871362409887,
+            "den": 383,
+            "num": 339,
+            "value": 0.8851174934725848
+          },
+          "G03": {
+            "ci_high": 0.3961699036032488,
+            "ci_low": 0.3051396823434541,
+            "den": 418,
+            "num": 146,
+            "value": 0.3492822966507177
+          },
+          "G04": {
+            "ci_high": 0.011237545129682716,
+            "ci_low": 0.0,
+            "den": 338,
+            "num": 0,
+            "value": 0.0
+          },
+          "G05": {
+            "ci_high": 0.7121799761544407,
+            "ci_low": 0.6361137097661607,
+            "den": 579,
+            "num": 391,
+            "value": 0.6753022452504318
+          },
+          "G06": {
+            "ci_high": 0.20381737448538623,
+            "ci_low": 0.13091894629398126,
+            "den": 396,
+            "num": 65,
+            "value": 0.16414141414141414
+          },
+          "G07": {
+            "ci_high": 0.3073055123070748,
+            "ci_low": 0.20768806908418902,
+            "den": 291,
+            "num": 74,
+            "value": 0.2542955326460481
+          },
+          "G08": {
+            "ci_high": 0.7502577311669927,
+            "ci_low": 0.6499405435405958,
+            "den": 316,
+            "num": 222,
+            "value": 0.7025316455696202
+          },
+          "G09": {
+            "ci_high": 0.6463862205917787,
+            "ci_low": 0.5224482123716345,
+            "den": 239,
+            "num": 140,
+            "value": 0.5857740585774058
+          },
+          "G10": {
+            "ci_high": 0.7024779021811817,
+            "ci_low": 0.5804117588334626,
+            "den": 233,
+            "num": 150,
+            "value": 0.6437768240343348
+          },
+          "IN-A": {
+            "ci_high": 0.949305352476252,
+            "ci_low": 0.8983162803643285,
+            "den": 402,
+            "num": 373,
+            "value": 0.927860696517413
+          },
+          "IN-B": {
+            "ci_high": 0.003627983007930788,
+            "ci_low": 0.0,
+            "den": 1055,
+            "num": 0,
+            "value": 0.0
+          },
+          "IN-C": {
+            "ci_high": 0.0169524562751788,
+            "ci_low": 0.0019791980854032432,
+            "den": 516,
+            "num": 3,
+            "value": 0.005813953488372093
+          },
+          "IN-D": {
+            "ci_high": 0.4408404002920163,
+            "ci_low": 0.3077317096873222,
+            "den": 199,
+            "num": 74,
+            "value": 0.37185929648241206
+          },
+          "IN-E": {
+            "ci_high": 0.9277252793464772,
+            "ci_low": 0.8831580159113999,
+            "den": 651,
+            "num": 591,
+            "value": 0.9078341013824884
+          },
+          "UK-A": {
+            "ci_high": 0.97469864518359,
+            "ci_low": 0.9364385678874658,
+            "den": 422,
+            "num": 405,
+            "value": 0.9597156398104265
+          },
+          "US-A": {
+            "ci_high": 0.8789238381506432,
+            "ci_low": 0.8132881881204517,
+            "den": 457,
+            "num": 388,
+            "value": 0.849015317286652
+          }
+        },
+        "pre_review_confusion": {
+          "abnormal>abnormal": 93,
+          "abnormal>critical": 4,
+          "abnormal>unknown": 6,
+          "critical>abnormal": 14,
+          "critical>critical": 39,
+          "critical>unknown": 2,
+          "normal>abnormal": 10,
+          "normal>critical": 3,
+          "normal>normal": 2,
+          "normal>unknown": 54
+        },
+        "precision": {
+          "ci_high": 0.8373750149154635,
+          "ci_low": 0.8184361591669724,
+          "den": 6097,
+          "num": 5049,
+          "value": 0.8281121863211416
+        },
+        "recall": {
+          "ci_high": 0.8248737501641374,
+          "ci_low": 0.805549094894177,
+          "den": 6192,
+          "num": 5049,
+          "value": 0.815406976744186
+        },
+        "review_actions": {
+          "accepted": 326,
+          "deleted": 1048,
+          "dismissed": 942,
+          "edited": 4723,
+          "missing": 1143
+        },
+        "review_all_jobs": 0,
+        "status": {
+          "ok": 227
+        },
+        "top_error_signatures": [
+          [
+            "range",
+            530
+          ],
+          [
+            "unit",
+            434
+          ],
+          [
+            "flag",
+            159
+          ],
+          [
+            "name",
+            140
+          ],
+          [
+            "value+flag",
+            85
+          ],
+          [
+            "unit+flag",
+            79
+          ],
+          [
+            "range+flag",
+            47
+          ],
+          [
+            "unit+range",
+            26
+          ],
+          [
+            "value",
+            24
+          ],
+          [
+            "unit+range+flag",
+            23
+          ],
+          [
+            "name+value+unit+range+flag",
+            19
+          ],
+          [
+            "name+range+flag",
+            13
+          ],
+          [
+            "name+value+range+flag",
+            11
+          ],
+          [
+            "value+unit+range+flag",
+            8
+          ],
+          [
+            "name+flag",
+            7
+          ],
+          [
+            "name+value+unit+range",
+            5
+          ],
+          [
+            "name+unit+range+flag",
+            4
+          ],
+          [
+            "value+range+flag",
+            4
+          ],
+          [
+            "name+unit",
+            3
+          ],
+          [
+            "name+value+flag",
+            2
+          ]
+        ]
+      },
+      "photo": {
+        "M5_oracle": {
+          "ci_high": 0.9629346249475882,
+          "ci_low": 0.9171143073721534,
+          "den": 395,
+          "num": 373,
+          "value": 0.9443037974683545
+        },
+        "M5_oracle_clinical": {
+          "ci_high": 0.9986103629828395,
+          "ci_low": 0.9817290459545361,
+          "den": 395,
+          "num": 393,
+          "value": 0.9949367088607595
+        },
+        "M5_pre": {
+          "ci_high": 0.35347250980440126,
+          "ci_low": 0.2629164171331473,
+          "den": 395,
+          "num": 121,
+          "value": 0.30632911392405066
+        },
+        "P_BOX": {
+          "ci_high": 0.9975929009450888,
+          "ci_low": 0.9936606750702681,
+          "den": 4094,
+          "num": 4078,
+          "value": 0.9960918417195896
+        },
+        "R_NR": {
+          "ci_high": 0.6316687865320438,
+          "ci_low": 0.49012650219127946,
+          "den": 185,
+          "num": 104,
+          "value": 0.5621621621621622
+        },
+        "field_accuracy": {
+          "flag": {
+            "ci_high": 0.732092584546918,
+            "ci_low": 0.7045714576636601,
+            "den": 4100,
+            "num": 2946,
+            "value": 0.7185365853658536
+          },
+          "name": {
+            "ci_high": 0.8867724252375533,
+            "ci_low": 0.8666679868802523,
+            "den": 4100,
+            "num": 3596,
+            "value": 0.8770731707317073
+          },
+          "range": {
+            "ci_high": 0.594055911466475,
+            "ci_low": 0.5638449252257429,
+            "den": 4100,
+            "num": 2374,
+            "value": 0.5790243902439024
+          },
+          "unit": {
+            "ci_high": 0.6627638194145605,
+            "ci_low": 0.633543923514046,
+            "den": 4100,
+            "num": 2658,
+            "value": 0.6482926829268293
+          },
+          "value": {
+            "ci_high": 0.7058980684773524,
+            "ci_low": 0.6776450132410905,
+            "den": 4100,
+            "num": 2837,
+            "value": 0.6919512195121951
+          }
+        },
+        "headline_confusion": {
+          "abnormal>abnormal": 118,
+          "abnormal>normal": 21,
+          "abnormal>unknown": 17,
+          "critical>abnormal": 12,
+          "critical>critical": 34,
+          "critical>normal": 6,
+          "critical>unknown": 6,
+          "normal>abnormal": 2,
+          "normal>normal": 140,
+          "normal>unknown": 39
+        },
+        "invented_by_decoy": {
+          "address": 5,
+          "date": 2,
+          "header_demographic": 7,
+          "interpretive": 36,
+          "none": 677,
+          "page_x_of_y": 8,
+          "phone": 3,
+          "turnaround": 1
+        },
+        "match_rules": {
+          "K": 3414,
+          "N": 576,
+          "T": 110
+        },
+        "omitted_by_feature": {
+          "age_labelled_range": 15,
+          "colon_line": 225,
+          "csf": 48,
+          "csf_report": 94,
+          "cumulative": 118,
+          "flag_column": 293,
+          "flag_first": 91,
+          "form_style": 141,
+          "glued_flag": 284,
+          "header_unit": 73,
+          "index_line": 6,
+          "indian_grouping": 6,
+          "inline_unit": 7,
+          "interpretive_range": 1,
+          "interpretive_table": 21,
+          "method_column": 153,
+          "method_line": 141,
+          "method_under_name": 122,
+          "mixed_specimen": 63,
+          "none": 8,
+          "paediatric": 186,
+          "plain_table": 81,
+          "qualifier": 10,
+          "qualitative_result": 22,
+          "range_absent": 8,
+          "serology": 34,
+          "serology_report": 50,
+          "sex_labelled_range": 184,
+          "si": 174,
+          "technology_column": 154,
+          "titre": 4,
+          "two_per_line": 264,
+          "unit_in_brackets": 54,
+          "unitless_count": 6,
+          "unlabelled_multivalue": 35,
+          "urine_only": 18,
+          "urine_section": 38,
+          "western_grouping": 2
+        },
+        "per_family_M3": {
+          "G01": {
+            "ci_high": 0.20535207841737627,
+            "ci_low": 0.12453502286227727,
+            "den": 317,
+            "num": 51,
+            "value": 0.1608832807570978
+          },
+          "G02": {
+            "ci_high": 0.10951572861148175,
+            "ci_low": 0.05598099718443049,
+            "den": 394,
+            "num": 31,
+            "value": 0.07868020304568528
+          },
+          "G03": {
+            "ci_high": 0.40836464796964445,
+            "ci_low": 0.31665052639398683,
+            "den": 418,
+            "num": 151,
+            "value": 0.361244019138756
+          },
+          "G04": {
+            "ci_high": 0.01601665883614395,
+            "ci_low": 0.0,
+            "den": 236,
+            "num": 0,
+            "value": 0.0
+          },
+          "G05": {
+            "ci_high": 0.36945428344316794,
+            "ci_low": 0.2937554890823498,
+            "den": 590,
+            "num": 195,
+            "value": 0.3305084745762712
+          },
+          "G06": {
+            "ci_high": 0.09669949187529671,
+            "ci_low": 0.047551902358082584,
+            "den": 411,
+            "num": 28,
+            "value": 0.0681265206812652
+          },
+          "G07": {
+            "ci_high": 0.01171742840125394,
+            "ci_low": 0.0,
+            "den": 324,
+            "num": 0,
+            "value": 0.0
+          },
+          "G08": {
+            "ci_high": 0.3317599405320655,
+            "ci_low": 0.2402511453845959,
+            "den": 370,
+            "num": 105,
+            "value": 0.28378378378378377
+          },
+          "G09": {
+            "ci_high": 0.1714849447043773,
+            "ci_low": 0.09432939433822456,
+            "den": 289,
+            "num": 37,
+            "value": 0.12802768166089964
+          },
+          "G10": {
+            "ci_high": 0.390711361353517,
+            "ci_low": 0.275750345800392,
+            "den": 254,
+            "num": 84,
+            "value": 0.33070866141732286
+          },
+          "IN-A": {
+            "ci_high": 0.3692306055543678,
+            "ci_low": 0.27992668587509273,
+            "den": 418,
+            "num": 135,
+            "value": 0.3229665071770335
+          },
+          "IN-B": {
+            "ci_high": 0.08051344785159076,
+            "ci_low": 0.04428006960692374,
+            "den": 668,
+            "num": 40,
+            "value": 0.059880239520958084
+          },
+          "IN-C": {
+            "ci_high": 0.23033431360653578,
+            "ci_low": 0.15346196154251524,
+            "den": 397,
+            "num": 75,
+            "value": 0.1889168765743073
+          },
+          "IN-D": {
+            "ci_high": 0.017553615486732756,
+            "ci_low": 0.0,
+            "den": 215,
+            "num": 0,
+            "value": 0.0
+          },
+          "IN-E": {
+            "ci_high": 0.38315714272766643,
+            "ci_low": 0.31279711327969795,
+            "den": 700,
+            "num": 243,
+            "value": 0.34714285714285714
+          },
+          "UK-A": {
+            "ci_high": 0.35532937012105426,
+            "ci_low": 0.2695378754385769,
+            "den": 444,
+            "num": 138,
+            "value": 0.3108108108108108
+          },
+          "US-A": {
+            "ci_high": 0.2849888441941596,
+            "ci_low": 0.20872489617182263,
+            "den": 486,
+            "num": 119,
+            "value": 0.2448559670781893
+          }
+        },
+        "pre_review_confusion": {
+          "abnormal>abnormal": 82,
+          "abnormal>critical": 34,
+          "abnormal>normal": 1,
+          "abnormal>unknown": 39,
+          "critical>abnormal": 15,
+          "critical>critical": 28,
+          "critical>unknown": 15,
+          "normal>abnormal": 34,
+          "normal>critical": 24,
+          "normal>normal": 11,
+          "normal>unknown": 112
+        },
+        "precision": {
+          "ci_high": 0.8571418653929284,
+          "ci_low": 0.8368721816451621,
+          "den": 4839,
+          "num": 4100,
+          "value": 0.8472824963835504
+        },
+        "recall": {
+          "ci_high": 0.6738217392071275,
+          "ci_low": 0.6502666051034449,
+          "den": 6192,
+          "num": 4100,
+          "value": 0.6621447028423773
+        },
+        "review_actions": {
+          "accepted": 980,
+          "added": 236,
+          "deleted": 739,
+          "dismissed": 1271,
+          "edited": 3120,
+          "missing": 1856
+        },
+        "review_all_jobs": 17,
+        "status": {
+          "empty": 17,
+          "ok": 378
+        },
+        "top_error_signatures": [
+          [
+            "value+unit+range+flag",
+            386
+          ],
+          [
+            "unit",
+            309
+          ],
+          [
+            "value+unit+range",
+            272
+          ],
+          [
+            "range",
+            266
+          ],
+          [
+            "name",
+            243
+          ],
+          [
+            "value+range",
+            195
+          ],
+          [
+            "value+range+flag",
+            160
+          ],
+          [
+            "unit+range+flag",
+            125
+          ],
+          [
+            "unit+flag",
+            100
+          ],
+          [
+            "value+flag",
+            93
+          ],
+          [
+            "flag",
+            76
+          ],
+          [
+            "unit+range",
+            76
+          ],
+          [
+            "range+flag",
+            68
+          ],
+          [
+            "name+unit",
+            61
+          ],
+          [
+            "name+value+unit+range",
+            46
+          ],
+          [
+            "name+range+flag",
+            43
+          ],
+          [
+            "name+value+range",
+            25
+          ],
+          [
+            "name+value+range+flag",
+            24
+          ],
+          [
+            "name+unit+range+flag",
+            21
+          ],
+          [
+            "value+unit+flag",
+            19
+          ]
+        ]
+      },
+      "rot90": {
+        "M5_oracle": {
+          "ci_high": 0.9486323102539149,
+          "ci_low": 0.523019438039156,
+          "den": 11,
+          "num": 9,
+          "value": 0.8181818181818182
+        },
+        "M5_oracle_clinical": {
+          "ci_high": 1.0,
+          "ci_low": 0.7411670330319684,
+          "den": 11,
+          "num": 11,
+          "value": 1.0
+        },
+        "M5_pre": {
+          "ci_high": 0.4769805619608442,
+          "ci_low": 0.05136768974608513,
+          "den": 11,
+          "num": 2,
+          "value": 0.18181818181818182
+        },
+        "P_BOX": {
+          "ci_high": 0.7934506856227626,
+          "ci_low": 0.0,
+          "den": 1,
+          "num": 0,
+          "value": 0.0
+        },
+        "R_NR": {
+          "ci_high": 0.43448246478317476,
+          "ci_low": 0.0,
+          "den": 5,
+          "num": 0,
+          "value": 0.0
+        },
+        "field_accuracy": {
+          "flag": {
+            "ci_high": 0.7934506856227626,
+            "ci_low": 0.0,
+            "den": 1,
+            "num": 0,
+            "value": 0.0
+          },
+          "name": {
+            "ci_high": 1.0,
+            "ci_low": 0.20654931437723745,
+            "den": 1,
+            "num": 1,
+            "value": 1.0
+          },
+          "range": {
+            "ci_high": 0.7934506856227626,
+            "ci_low": 0.0,
+            "den": 1,
+            "num": 0,
+            "value": 0.0
+          },
+          "unit": {
+            "ci_high": 0.7934506856227626,
+            "ci_low": 0.0,
+            "den": 1,
+            "num": 0,
+            "value": 0.0
+          },
+          "value": {
+            "ci_high": 0.7934506856227626,
+            "ci_low": 0.0,
+            "den": 1,
+            "num": 0,
+            "value": 0.0
+          }
+        },
+        "headline_confusion": {
+          "abnormal>abnormal": 1,
+          "abnormal>unknown": 3,
+          "critical>unknown": 1,
+          "normal>unknown": 6
+        },
+        "invented_by_decoy": {
+          "none": 3
+        },
+        "match_rules": {
+          "K": 1
+        },
+        "omitted_by_feature": {
+          "flag_column": 51,
+          "glued_flag": 10,
+          "index_line": 3,
+          "qualitative_result": 6,
+          "serology": 14,
+          "serology_report": 16,
+          "sex_labelled_range": 7,
+          "si": 4,
+          "titre": 4,
+          "two_per_line": 10
+        },
+        "per_family_M3": {
+          "G01": {
+            "ci_high": 0.07269781922049637,
+            "ci_low": 6.938893903907228e-18,
+            "den": 49,
+            "num": 0,
+            "value": 0.0
+          },
+          "G02": {
+            "ci_high": 0.13319225093904846,
+            "ci_low": 1.3877787807814457e-17,
+            "den": 25,
+            "num": 0,
+            "value": 0.0
+          },
+          "G04": {
+            "ci_high": 0.16112515805281938,
+            "ci_low": 0.0,
+            "den": 20,
+            "num": 0,
+            "value": 0.0
+          },
+          "G05": {
+            "ci_high": 0.24249400665524085,
+            "ci_low": 2.7755575615628914e-17,
+            "den": 12,
+            "num": 0,
+            "value": 0.0
+          },
+          "G06": {
+            "ci_high": 0.08762160119728664,
+            "ci_low": 0.0,
+            "den": 40,
+            "num": 0,
+            "value": 0.0
+          },
+          "G09": {
+            "ci_high": 0.2588329669680317,
+            "ci_low": 0.0,
+            "den": 11,
+            "num": 0,
+            "value": 0.0
+          },
+          "G10": {
+            "ci_high": 0.1843181350088518,
+            "ci_low": 0.0,
+            "den": 17,
+            "num": 0,
+            "value": 0.0
+          },
+          "IN-A": {
+            "ci_high": 0.17587922364665765,
+            "ci_low": 0.0,
+            "den": 18,
+            "num": 0,
+            "value": 0.0
+          },
+          "IN-B": {
+            "ci_high": 0.2775327998628892,
+            "ci_low": 0.0,
+            "den": 10,
+            "num": 0,
+            "value": 0.0
+          },
+          "IN-C": {
+            "ci_high": 0.1071791982550706,
+            "ci_low": 0.0,
+            "den": 32,
+            "num": 0,
+            "value": 0.0
+          },
+          "US-A": {
+            "ci_high": 0.06879223612386234,
+            "ci_low": 0.0,
+            "den": 52,
+            "num": 0,
+            "value": 0.0
+          }
+        },
+        "pre_review_confusion": {
+          "abnormal>abnormal": 1,
+          "abnormal>unknown": 3,
+          "critical>unknown": 1,
+          "normal>normal": 1,
+          "normal>unknown": 5
+        },
+        "precision": {
+          "ci_high": 0.6993581574175981,
+          "ci_low": 0.04558726080970055,
+          "den": 4,
+          "num": 1,
+          "value": 0.25
+        },
+        "recall": {
+          "ci_high": 0.01974073047474601,
+          "ci_low": 0.0006240342447977141,
+          "den": 283,
+          "num": 1,
+          "value": 0.0035335689045936395
+        },
+        "review_actions": {
+          "deleted": 3,
+          "dismissed": 15,
+          "edited": 1,
+          "missing": 282
+        },
+        "review_all_jobs": 8,
+        "status": {
+          "empty": 8,
+          "ok": 3
+        },
+        "top_error_signatures": [
+          [
+            "value+unit+range+flag",
+            1
+          ]
+        ]
+      },
+      "scan": {
+        "M5_oracle": {
+          "ci_high": 0.9629101598930689,
+          "ci_low": 0.8991533577117692,
+          "den": 227,
+          "num": 213,
+          "value": 0.9383259911894273
+        },
+        "M5_oracle_clinical": {
+          "ci_high": 1.0,
+          "ci_low": 0.9833588869160719,
+          "den": 227,
+          "num": 227,
+          "value": 1.0
+        },
+        "M5_pre": {
+          "ci_high": 0.549308133974125,
+          "ci_low": 0.42036802369806653,
+          "den": 227,
+          "num": 110,
+          "value": 0.4845814977973568
+        },
+        "P_BOX": {
+          "ci_high": 0.9989117290691887,
+          "ci_low": 0.9963169650934793,
+          "den": 4993,
+          "num": 4983,
+          "value": 0.9979971960745043
+        },
+        "R_NR": {
+          "ci_high": 0.6575677279750314,
+          "ci_low": 0.5171820341062585,
+          "den": 185,
+          "num": 109,
+          "value": 0.5891891891891892
+        },
+        "field_accuracy": {
+          "flag": {
+            "ci_high": 0.8280811551780677,
+            "ci_low": 0.8066659209471595,
+            "den": 4995,
+            "num": 4084,
+            "value": 0.8176176176176176
+          },
+          "name": {
+            "ci_high": 0.872706559744631,
+            "ci_low": 0.8536617457740262,
+            "den": 4995,
+            "num": 4313,
+            "value": 0.8634634634634635
+          },
+          "range": {
+            "ci_high": 0.8612385149778867,
+            "ci_low": 0.841524320959057,
+            "den": 4995,
+            "num": 4254,
+            "value": 0.8516516516516517
+          },
+          "unit": {
+            "ci_high": 0.8094890481339156,
+            "ci_low": 0.7872492210377049,
+            "den": 4995,
+            "num": 3989,
+            "value": 0.7985985985985986
+          },
+          "value": {
+            "ci_high": 0.9038702176146267,
+            "ci_low": 0.8869130133727741,
+            "den": 4995,
+            "num": 4474,
+            "value": 0.8956956956956957
+          }
+        },
+        "headline_confusion": {
+          "abnormal>abnormal": 95,
+          "abnormal>normal": 2,
+          "abnormal>unknown": 6,
+          "critical>abnormal": 8,
+          "critical>critical": 43,
+          "critical>normal": 1,
+          "critical>unknown": 3,
+          "normal>abnormal": 1,
+          "normal>normal": 56,
+          "normal>unknown": 12
+        },
+        "invented_by_decoy": {
+          "address": 6,
+          "header_demographic": 18,
+          "interpretive": 37,
+          "none": 294,
+          "page_x_of_y": 1
+        },
+        "match_rules": {
+          "K": 4124,
+          "N": 685,
+          "T": 186
+        },
+        "omitted_by_feature": {
+          "age_labelled_range": 12,
+          "colon_line": 187,
+          "csf": 25,
+          "csf_report": 26,
+          "cumulative": 53,
+          "flag_column": 60,
+          "flag_first": 27,
+          "form_style": 159,
+          "glued_flag": 66,
+          "header_unit": 11,
+          "index_line": 6,
+          "inline_unit": 1,
+          "interpretive_table": 19,
+          "method_column": 60,
+          "method_line": 159,
+          "method_under_name": 16,
+          "mixed_specimen": 29,
+          "none": 4,
+          "paediatric": 146,
+          "plain_table": 9,
+          "qualifier": 6,
+          "qualitative_result": 17,
+          "range_absent": 7,
+          "serology": 27,
+          "serology_report": 25,
+          "sex_labelled_range": 78,
+          "si": 86,
+          "technology_column": 15,
+          "two_per_line": 128,
+          "unit_in_brackets": 12,
+          "unitless_count": 6,
+          "unlabelled_multivalue": 27,
+          "urine_only": 7,
+          "urine_section": 22,
+          "western_grouping": 1
+        },
+        "per_family_M3": {
+          "G01": {
+            "ci_high": 0.6211354076430968,
+            "ci_low": 0.5118427015539093,
+            "den": 312,
+            "num": 177,
+            "value": 0.5673076923076923
+          },
+          "G02": {
+            "ci_high": 0.1781879074663898,
+            "ci_low": 0.10940566385849092,
+            "den": 392,
+            "num": 55,
+            "value": 0.14030612244897958
+          },
+          "G03": {
+            "ci_high": 0.6925865880202274,
+            "ci_low": 0.6010806156666365,
+            "den": 415,
+            "num": 269,
+            "value": 0.6481927710843374
+          },
+          "G04": {
+            "ci_high": 0.016083718629344122,
+            "ci_low": 0.0,
+            "den": 235,
+            "num": 0,
+            "value": 0.0
+          },
+          "G05": {
+            "ci_high": 0.618142631642754,
+            "ci_low": 0.537609432571675,
+            "den": 574,
+            "num": 332,
+            "value": 0.578397212543554
+          },
+          "G06": {
+            "ci_high": 0.08459304878708285,
+            "ci_low": 0.03852047561795864,
+            "den": 401,
+            "num": 23,
+            "value": 0.057356608478802994
+          },
+          "G07": {
+            "ci_high": 0.012279251078725687,
+            "ci_low": 8.673617379884035e-19,
+            "den": 309,
+            "num": 0,
+            "value": 0.0
+          },
+          "G08": {
+            "ci_high": 0.5580323675148974,
+            "ci_low": 0.4509270964970144,
+            "den": 331,
+            "num": 167,
+            "value": 0.5045317220543807
+          },
+          "G09": {
+            "ci_high": 0.4949614475131074,
+            "ci_low": 0.3713495030149752,
+            "den": 243,
+            "num": 105,
+            "value": 0.43209876543209874
+          },
+          "G10": {
+            "ci_high": 0.4734950097274692,
+            "ci_low": 0.3539864029150908,
+            "den": 257,
+            "num": 106,
+            "value": 0.41245136186770426
+          },
+          "IN-A": {
+            "ci_high": 0.571818640654709,
+            "ci_low": 0.4760464037964747,
+            "den": 414,
+            "num": 217,
+            "value": 0.5241545893719807
+          },
+          "IN-B": {
+            "ci_high": 0.2103643696632114,
+            "ci_low": 0.1464626441733569,
+            "den": 545,
+            "num": 96,
+            "value": 0.1761467889908257
+          },
+          "IN-C": {
+            "ci_high": 0.5810747123745608,
+            "ci_low": 0.4702334108637924,
+            "den": 308,
+            "num": 162,
+            "value": 0.525974025974026
+          },
+          "IN-D": {
+            "ci_high": 0.018571996361832828,
+            "ci_low": 1.734723475976807e-18,
+            "den": 203,
+            "num": 0,
+            "value": 0.0
+          },
+          "IN-E": {
+            "ci_high": 0.5163151498585348,
+            "ci_low": 0.4426572623590733,
+            "den": 703,
+            "num": 337,
+            "value": 0.4793741109530583
+          },
+          "UK-A": {
+            "ci_high": 0.6569459131849168,
+            "ci_low": 0.5658616417526244,
+            "den": 436,
+            "num": 267,
+            "value": 0.6123853211009175
+          },
+          "US-A": {
+            "ci_high": 0.6017049735927885,
+            "ci_low": 0.5122571945433562,
+            "den": 470,
+            "num": 262,
+            "value": 0.5574468085106383
+          }
+        },
+        "pre_review_confusion": {
+          "abnormal>abnormal": 77,
+          "abnormal>critical": 14,
+          "abnormal>unknown": 12,
+          "critical>abnormal": 12,
+          "critical>critical": 32,
+          "critical>unknown": 11,
+          "normal>abnormal": 18,
+          "normal>critical": 8,
+          "normal>normal": 1,
+          "normal>unknown": 42
+        },
+        "precision": {
+          "ci_high": 0.939841368556864,
+          "ci_low": 0.9264774637884833,
+          "den": 5351,
+          "num": 4995,
+          "value": 0.9334703793683423
+        },
+        "recall": {
+          "ci_high": 0.8163306420693686,
+          "ci_low": 0.7966611565818036,
+          "den": 6192,
+          "num": 4995,
+          "value": 0.8066860465116279
+        },
+        "review_actions": {
+          "accepted": 1841,
+          "added": 395,
+          "deleted": 356,
+          "dismissed": 537,
+          "edited": 3154,
+          "missing": 802
+        },
+        "review_all_jobs": 1,
+        "status": {
+          "empty": 1,
+          "ok": 226
+        },
+        "top_error_signatures": [
+          [
+            "unit",
+            542
+          ],
+          [
+            "name",
+            414
+          ],
+          [
+            "range",
+            335
+          ],
+          [
+            "value+flag",
+            290
+          ],
+          [
+            "unit+flag",
+            113
+          ],
+          [
+            "name+unit",
+            106
+          ],
+          [
+            "flag",
+            91
+          ],
+          [
+            "unit+range+flag",
+            87
+          ],
+          [
+            "range+flag",
+            60
+          ],
+          [
+            "name+range+flag",
+            58
+          ],
+          [
+            "value+range+flag",
+            58
+          ],
+          [
+            "unit+range",
+            42
+          ],
+          [
+            "value",
+            38
+          ],
+          [
+            "value+unit+range+flag",
+            38
+          ],
+          [
+            "value+unit+flag",
+            34
+          ],
+          [
+            "name+flag",
+            22
+          ],
+          [
+            "name+value+range+flag",
+            20
+          ],
+          [
+            "name+unit+range+flag",
+            19
+          ],
+          [
+            "name+value+flag",
+            10
+          ],
+          [
+            "name+value",
+            8
+          ]
+        ]
+      }
+    },
+    "test": {
+      "csv": {
+        "M5_oracle": {
+          "ci_high": 1.0,
+          "ci_low": 0.5101091635454027,
+          "den": 4,
+          "num": 4,
+          "value": 1.0
+        },
+        "M5_oracle_clinical": {
+          "ci_high": 1.0,
+          "ci_low": 0.5101091635454027,
+          "den": 4,
+          "num": 4,
+          "value": 1.0
+        },
+        "M5_pre": {
+          "ci_high": 1.0,
+          "ci_low": 0.5101091635454027,
+          "den": 4,
+          "num": 4,
+          "value": 1.0
+        },
+        "P_BOX": {
+          "ci_high": null,
+          "ci_low": null,
+          "den": 0,
+          "num": 0,
+          "value": null
+        },
+        "R_NR": {
+          "ci_high": 1.0,
+          "ci_low": 0.34238022750665303,
+          "den": 2,
+          "num": 2,
+          "value": 1.0
+        },
+        "field_accuracy": {
+          "flag": {
+            "ci_high": 0.9849431866560231,
+            "ci_low": 0.9052524862309445,
+            "den": 104,
+            "num": 100,
+            "value": 0.9615384615384616
+          },
+          "name": {
+            "ci_high": 0.9901418170972229,
+            "ci_low": 0.9185995989748896,
+            "den": 104,
+            "num": 101,
+            "value": 0.9711538461538461
+          },
+          "range": {
+            "ci_high": 0.9999999999999999,
+            "ci_low": 0.9643786456275479,
+            "den": 104,
+            "num": 104,
+            "value": 1.0
+          },
+          "unit": {
+            "ci_high": 0.9999999999999999,
+            "ci_low": 0.9643786456275479,
+            "den": 104,
+            "num": 104,
+            "value": 1.0
+          },
+          "value": {
+            "ci_high": 0.9999999999999999,
+            "ci_low": 0.9643786456275479,
+            "den": 104,
+            "num": 104,
+            "value": 1.0
+          }
+        },
+        "headline_confusion": {
+          "abnormal>abnormal": 2,
+          "critical>critical": 2
+        },
+        "invented_by_decoy": {
+          "csv_metadata": 1
+        },
+        "match_rules": {
+          "K": 101,
+          "N": 3
+        },
+        "omitted_by_feature": {},
+        "per_family_M3": {
+          "GEN-CSV": {
+            "ci_high": 0.9608893475692311,
+            "ci_low": 0.8568137681765711,
+            "den": 105,
+            "num": 97,
+            "value": 0.9238095238095239
+          }
+        },
+        "pre_review_confusion": {
+          "abnormal>abnormal": 2,
+          "critical>critical": 2
+        },
+        "precision": {
+          "ci_high": 0.9983168307671438,
+          "ci_low": 0.9480137413881103,
+          "den": 105,
+          "num": 104,
+          "value": 0.9904761904761905
+        },
+        "recall": {
+          "ci_high": 0.9999999999999999,
+          "ci_low": 0.9643786456275479,
+          "den": 104,
+          "num": 104,
+          "value": 1.0
+        },
+        "review_actions": {
+          "accepted": 92,
+          "deleted": 1,
+          "edited": 12
+        },
+        "review_all_jobs": 0,
+        "status": {
+          "ok": 4
+        },
+        "top_error_signatures": [
+          [
+            "flag",
+            4
+          ],
+          [
+            "name",
+            3
+          ]
+        ]
+      },
+      "native": {
+        "M5_oracle": {
+          "ci_high": 0.9633159947665283,
+          "ci_low": 0.8382725651786193,
+          "den": 76,
+          "num": 70,
+          "value": 0.9210526315789473
+        },
+        "M5_oracle_clinical": {
+          "ci_high": 1.0,
+          "ci_low": 0.9518864149348628,
+          "den": 76,
+          "num": 76,
+          "value": 1.0
+        },
+        "M5_pre": {
+          "ci_high": 0.6591934193482787,
+          "ci_low": 0.4410051506448649,
+          "den": 76,
+          "num": 42,
+          "value": 0.5526315789473685
+        },
+        "P_BOX": {
+          "ci_high": 0.9998955399631335,
+          "ci_low": 0.9966558144801796,
+          "den": 1690,
+          "num": 1689,
+          "value": 0.9994082840236687
+        },
+        "R_NR": {
+          "ci_high": 0.7915037310829005,
+          "ci_low": 0.5791642983213836,
+          "den": 69,
+          "num": 48,
+          "value": 0.6956521739130435
+        },
+        "field_accuracy": {
+          "flag": {
+            "ci_high": 0.9323531776186079,
+            "ci_low": 0.9065485873667701,
+            "den": 1696,
+            "num": 1561,
+            "value": 0.9204009433962265
+          },
+          "name": {
+            "ci_high": 0.9718982621251271,
+            "ci_low": 0.9540704462107668,
+            "den": 1696,
+            "num": 1635,
+            "value": 0.9640330188679245
+          },
+          "range": {
+            "ci_high": 0.8563164649720574,
+            "ci_low": 0.8213937967833111,
+            "den": 1696,
+            "num": 1424,
+            "value": 0.839622641509434
+          },
+          "unit": {
+            "ci_high": 0.9263464563238956,
+            "ci_low": 0.8996129251904595,
+            "den": 1696,
+            "num": 1550,
+            "value": 0.9139150943396226
+          },
+          "value": {
+            "ci_high": 0.9941847427344691,
+            "ci_low": 0.9847300798010631,
+            "den": 1696,
+            "num": 1680,
+            "value": 0.9905660377358491
+          }
+        },
+        "headline_confusion": {
+          "abnormal>abnormal": 31,
+          "abnormal>unknown": 3,
+          "critical>critical": 13,
+          "critical>unknown": 5,
+          "normal>normal": 19,
+          "normal>unknown": 5
+        },
+        "invented_by_decoy": {
+          "end_of_report": 8,
+          "header_demographic": 2,
+          "header_id": 11,
+          "interpretive": 12,
+          "none": 257,
+          "page_x_of_y": 6,
+          "phone": 4,
+          "tollfree": 4
+        },
+        "match_rules": {
+          "K": 1566,
+          "N": 129,
+          "T": 1
+        },
+        "omitted_by_feature": {
+          "age_labelled_range": 2,
+          "csf": 4,
+          "csf_report": 4,
+          "cumulative": 2,
+          "flag_column": 15,
+          "flag_first": 2,
+          "form_style": 48,
+          "glued_flag": 104,
+          "indian_grouping": 4,
+          "interpretive_range": 2,
+          "interpretive_table": 9,
+          "method_line": 48,
+          "method_under_name": 107,
+          "mixed_specimen": 8,
+          "paediatric": 55,
+          "plain_table": 4,
+          "qualifier": 3,
+          "qualitative_result": 1,
+          "serology": 25,
+          "serology_report": 25,
+          "sex_labelled_range": 52,
+          "si": 29,
+          "technology_column": 104,
+          "titre": 20,
+          "two_per_line": 1,
+          "unlabelled_multivalue": 1,
+          "urine_only": 4,
+          "urine_section": 8
+        },
+        "per_family_M3": {
+          "G01": {
+            "ci_high": 0.14682042949210666,
+            "ci_low": 0.060142800099076195,
+            "den": 179,
+            "num": 17,
+            "value": 0.09497206703910614
+          },
+          "G02": {
+            "ci_high": 0.9545669305514668,
+            "ci_low": 0.867919680896573,
+            "den": 153,
+            "num": 141,
+            "value": 0.9215686274509803
+          },
+          "G03": {
+            "ci_high": 0.5104211556320989,
+            "ci_low": 0.3703098856042899,
+            "den": 189,
+            "num": 83,
+            "value": 0.43915343915343913
+          },
+          "G04": {
+            "ci_high": 0.038475587857675686,
+            "ci_low": 3.469446951953614e-18,
+            "den": 96,
+            "num": 0,
+            "value": 0.0
+          },
+          "G05": {
+            "ci_high": 0.9892752803482386,
+            "ci_low": 0.942821659593358,
+            "den": 200,
+            "num": 195,
+            "value": 0.975
+          },
+          "G06": {
+            "ci_high": 0.28855166945987454,
+            "ci_low": 0.13052733153747123,
+            "den": 96,
+            "num": 19,
+            "value": 0.19791666666666666
+          },
+          "G07": {
+            "ci_high": 0.23801880192993463,
+            "ci_low": 0.0679807727490011,
+            "den": 61,
+            "num": 8,
+            "value": 0.13114754098360656
+          },
+          "G08": {
+            "ci_high": 0.761052122703932,
+            "ci_low": 0.5728326114575908,
+            "den": 92,
+            "num": 62,
+            "value": 0.6739130434782609
+          },
+          "G09": {
+            "ci_high": 0.6990943553744422,
+            "ci_low": 0.4807583890640794,
+            "den": 74,
+            "num": 44,
+            "value": 0.5945945945945946
+          },
+          "G10": {
+            "ci_high": 0.7601444056822328,
+            "ci_low": 0.5907584366292358,
+            "den": 113,
+            "num": 77,
+            "value": 0.6814159292035398
+          },
+          "IN-A": {
+            "ci_high": 0.9732597986186536,
+            "ci_low": 0.8914150997002529,
+            "den": 128,
+            "num": 121,
+            "value": 0.9453125
+          },
+          "IN-B": {
+            "ci_high": 0.018133649768460082,
+            "ci_low": 0.0,
+            "den": 208,
+            "num": 0,
+            "value": 0.0
+          },
+          "IN-C": {
+            "ci_high": 0.041054931794101635,
+            "ci_low": 0.0063409602911766935,
+            "den": 246,
+            "num": 4,
+            "value": 0.016260162601626018
+          },
+          "IN-D": {
+            "ci_high": 0.7911296863307898,
+            "ci_low": 0.5720235708527267,
+            "den": 65,
+            "num": 45,
+            "value": 0.6923076923076923
+          },
+          "IN-E": {
+            "ci_high": 0.9301951179621273,
+            "ci_low": 0.8384339392598656,
+            "den": 177,
+            "num": 158,
+            "value": 0.8926553672316384
+          },
+          "UK-A": {
+            "ci_high": 0.9984633510941191,
+            "ci_low": 0.9523832736556862,
+            "den": 115,
+            "num": 114,
+            "value": 0.991304347826087
+          },
+          "US-A": {
+            "ci_high": 0.9076862034589233,
+            "ci_low": 0.7854668219109349,
+            "den": 126,
+            "num": 108,
+            "value": 0.8571428571428571
+          }
+        },
+        "pre_review_confusion": {
+          "abnormal>abnormal": 30,
+          "abnormal>critical": 1,
+          "abnormal>unknown": 3,
+          "critical>abnormal": 6,
+          "critical>critical": 12,
+          "normal>abnormal": 4,
+          "normal>critical": 1,
+          "normal>unknown": 19
+        },
+        "precision": {
+          "ci_high": 0.8630664237898786,
+          "ci_low": 0.8315993113023692,
+          "den": 2000,
+          "num": 1696,
+          "value": 0.848
+        },
+        "recall": {
+          "ci_high": 0.8573773576378045,
+          "ci_low": 0.8255306052134281,
+          "den": 2014,
+          "num": 1696,
+          "value": 0.8421052631578947
+        },
+        "review_actions": {
+          "accepted": 136,
+          "deleted": 304,
+          "dismissed": 308,
+          "edited": 1560,
+          "missing": 318
+        },
+        "review_all_jobs": 0,
+        "status": {
+          "ok": 76
+        },
+        "top_error_signatures": [
+          [
+            "range",
+            206
+          ],
+          [
+            "unit",
+            99
+          ],
+          [
+            "name",
+            47
+          ],
+          [
+            "flag",
+            44
+          ],
+          [
+            "range+flag",
+            34
+          ],
+          [
+            "unit+flag",
+            25
+          ],
+          [
+            "unit+range+flag",
+            12
+          ],
+          [
+            "name+range+flag",
+            7
+          ],
+          [
+            "value",
+            7
+          ],
+          [
+            "unit+range",
+            6
+          ],
+          [
+            "value+flag",
+            5
+          ],
+          [
+            "name+unit+range+flag",
+            3
+          ],
+          [
+            "name+value+range+flag",
+            2
+          ],
+          [
+            "name+flag",
+            1
+          ],
+          [
+            "name+value+unit+range+flag",
+            1
+          ],
+          [
+            "value+range+flag",
+            1
+          ]
+        ]
+      },
+      "photo": {
+        "M5_oracle": {
+          "ci_high": 0.9689731155299369,
+          "ci_low": 0.8849635324349224,
+          "den": 132,
+          "num": 124,
+          "value": 0.9393939393939394
+        },
+        "M5_oracle_clinical": {
+          "ci_high": 1.0,
+          "ci_low": 0.9717210132013917,
+          "den": 132,
+          "num": 132,
+          "value": 1.0
+        },
+        "M5_pre": {
+          "ci_high": 0.40964992908669445,
+          "ci_low": 0.2517200208582752,
+          "den": 132,
+          "num": 43,
+          "value": 0.32575757575757575
+        },
+        "P_BOX": {
+          "ci_high": 0.9983381594385299,
+          "ci_low": 0.9909307086645707,
+          "den": 1286,
+          "num": 1281,
+          "value": 0.9961119751166407
+        },
+        "R_NR": {
+          "ci_high": 0.6889388465887515,
+          "ci_low": 0.46207405427966053,
+          "den": 69,
+          "num": 40,
+          "value": 0.5797101449275363
+        },
+        "field_accuracy": {
+          "flag": {
+            "ci_high": 0.7720991745878634,
+            "ci_low": 0.7248752011093649,
+            "den": 1292,
+            "num": 968,
+            "value": 0.7492260061919505
+          },
+          "name": {
+            "ci_high": 0.9331258648952058,
+            "ci_low": 0.9033962209057188,
+            "den": 1292,
+            "num": 1188,
+            "value": 0.9195046439628483
+          },
+          "range": {
+            "ci_high": 0.6756802912725254,
+            "ci_low": 0.623739053091643,
+            "den": 1292,
+            "num": 840,
+            "value": 0.6501547987616099
+          },
+          "unit": {
+            "ci_high": 0.726323267866002,
+            "ci_low": 0.6765037882115651,
+            "den": 1292,
+            "num": 907,
+            "value": 0.7020123839009288
+          },
+          "value": {
+            "ci_high": 0.7488785651757784,
+            "ci_low": 0.7002504513704745,
+            "den": 1292,
+            "num": 937,
+            "value": 0.7252321981424149
+          }
+        },
+        "headline_confusion": {
+          "abnormal>abnormal": 46,
+          "abnormal>normal": 6,
+          "abnormal>unknown": 3,
+          "critical>abnormal": 6,
+          "critical>critical": 13,
+          "critical>normal": 1,
+          "critical>unknown": 3,
+          "normal>normal": 43,
+          "normal>unknown": 11
+        },
+        "invented_by_decoy": {
+          "address": 2,
+          "header_demographic": 5,
+          "interpretive": 16,
+          "none": 231,
+          "page_x_of_y": 2,
+          "phone": 3
+        },
+        "match_rules": {
+          "K": 1126,
+          "N": 145,
+          "T": 21
+        },
+        "omitted_by_feature": {
+          "age_labelled_range": 4,
+          "colon_line": 85,
+          "csf": 12,
+          "csf_report": 17,
+          "cumulative": 27,
+          "flag_column": 102,
+          "flag_first": 63,
+          "form_style": 46,
+          "glued_flag": 107,
+          "header_unit": 15,
+          "index_line": 3,
+          "indian_grouping": 4,
+          "inline_unit": 4,
+          "interpretive_range": 3,
+          "interpretive_table": 9,
+          "method_column": 106,
+          "method_line": 46,
+          "method_under_name": 65,
+          "mixed_specimen": 15,
+          "none": 3,
+          "paediatric": 108,
+          "plain_table": 38,
+          "qualifier": 7,
+          "qualitative_result": 8,
+          "range_absent": 3,
+          "serology": 16,
+          "serology_report": 26,
+          "sex_labelled_range": 66,
+          "si": 52,
+          "technology_column": 42,
+          "titre": 2,
+          "two_per_line": 88,
+          "unit_in_brackets": 3,
+          "unlabelled_multivalue": 7,
+          "urine_only": 6,
+          "urine_section": 10,
+          "western_grouping": 1
+        },
+        "per_family_M3": {
+          "G01": {
+            "ci_high": 0.40413386643651655,
+            "ci_low": 0.26596499996138484,
+            "den": 175,
+            "num": 58,
+            "value": 0.3314285714285714
+          },
+          "G02": {
+            "ci_high": 0.18519011053418696,
+            "ci_low": 0.08239453584444192,
+            "den": 160,
+            "num": 20,
+            "value": 0.125
+          },
+          "G03": {
+            "ci_high": 0.41863978408284147,
+            "ci_low": 0.2805531650724347,
+            "den": 179,
+            "num": 62,
+            "value": 0.3463687150837989
+          },
+          "G04": {
+            "ci_high": 0.053471336520070537,
+            "ci_low": 0.0,
+            "den": 68,
+            "num": 0,
+            "value": 0.0
+          },
+          "G05": {
+            "ci_high": 0.4244017178458971,
+            "ci_low": 0.29861652762727753,
+            "den": 220,
+            "num": 79,
+            "value": 0.35909090909090907
+          },
+          "G06": {
+            "ci_high": 0.15288287154233562,
+            "ci_low": 0.041944058967642,
+            "den": 98,
+            "num": 8,
+            "value": 0.08163265306122448
+          },
+          "G07": {
+            "ci_high": 0.04934977939638607,
+            "ci_low": 0.0,
+            "den": 74,
+            "num": 0,
+            "value": 0.0
+          },
+          "G08": {
+            "ci_high": 0.35525979339127595,
+            "ci_low": 0.18953867763394666,
+            "den": 106,
+            "num": 28,
+            "value": 0.2641509433962264
+          },
+          "G09": {
+            "ci_high": 0.4347980877473385,
+            "ci_low": 0.23877773614216136,
+            "den": 85,
+            "num": 28,
+            "value": 0.32941176470588235
+          },
+          "G10": {
+            "ci_high": 0.42765487884868325,
+            "ci_low": 0.2642771098758241,
+            "den": 126,
+            "num": 43,
+            "value": 0.3412698412698413
+          },
+          "IN-A": {
+            "ci_high": 0.2261202885903627,
+            "ci_low": 0.10405096724393227,
+            "den": 135,
+            "num": 21,
+            "value": 0.15555555555555556
+          },
+          "IN-B": {
+            "ci_high": 0.11606198704500362,
+            "ci_low": 0.03369967193255277,
+            "den": 142,
+            "num": 9,
+            "value": 0.06338028169014084
+          },
+          "IN-C": {
+            "ci_high": 0.22031201256205568,
+            "ci_low": 0.11747411595467233,
+            "den": 197,
+            "num": 32,
+            "value": 0.16243654822335024
+          },
+          "IN-D": {
+            "ci_high": 0.05422613939130178,
+            "ci_low": 0.0,
+            "den": 67,
+            "num": 0,
+            "value": 0.0
+          },
+          "IN-E": {
+            "ci_high": 0.558048978668067,
+            "ci_low": 0.4154737846529498,
+            "den": 185,
+            "num": 90,
+            "value": 0.4864864864864865
+          },
+          "UK-A": {
+            "ci_high": 0.2540400521318218,
+            "ci_low": 0.12018486099119609,
+            "den": 124,
+            "num": 22,
+            "value": 0.1774193548387097
+          },
+          "US-A": {
+            "ci_high": 0.38608350891651544,
+            "ci_low": 0.23111730406475464,
+            "den": 132,
+            "num": 40,
+            "value": 0.30303030303030304
+          }
+        },
+        "pre_review_confusion": {
+          "abnormal>abnormal": 29,
+          "abnormal>critical": 11,
+          "abnormal>unknown": 15,
+          "critical>abnormal": 8,
+          "critical>critical": 11,
+          "critical>unknown": 4,
+          "normal>abnormal": 14,
+          "normal>critical": 1,
+          "normal>normal": 3,
+          "normal>unknown": 36
+        },
+        "precision": {
+          "ci_high": 0.8507449483005852,
+          "ci_low": 0.8136314703623845,
+          "den": 1551,
+          "num": 1292,
+          "value": 0.8330109606705351
+        },
+        "recall": {
+          "ci_high": 0.6621657820249002,
+          "ci_low": 0.6203142896915023,
+          "den": 2014,
+          "num": 1292,
+          "value": 0.6415094339622641
+        },
+        "review_actions": {
+          "accepted": 349,
+          "added": 69,
+          "deleted": 259,
+          "dismissed": 407,
+          "edited": 943,
+          "missing": 653
+        },
+        "review_all_jobs": 2,
+        "status": {
+          "empty": 2,
+          "ok": 130
+        },
+        "top_error_signatures": [
+          [
+            "unit",
+            105
+          ],
+          [
+            "range",
+            94
+          ],
+          [
+            "value+unit+range+flag",
+            82
+          ],
+          [
+            "value+unit+range",
+            73
+          ],
+          [
+            "value+flag",
+            62
+          ],
+          [
+            "value+range",
+            62
+          ],
+          [
+            "name",
+            44
+          ],
+          [
+            "unit+flag",
+            38
+          ],
+          [
+            "value+range+flag",
+            33
+          ],
+          [
+            "unit+range+flag",
+            26
+          ],
+          [
+            "range+flag",
+            23
+          ],
+          [
+            "flag",
+            20
+          ],
+          [
+            "unit+range",
+            17
+          ],
+          [
+            "name+unit",
+            13
+          ],
+          [
+            "name+value+unit+range",
+            10
+          ],
+          [
+            "name+range+flag",
+            8
+          ],
+          [
+            "name+value+unit+range+flag",
+            8
+          ],
+          [
+            "name+value+range+flag",
+            7
+          ],
+          [
+            "value+unit+flag",
+            7
+          ],
+          [
+            "value",
+            6
+          ]
+        ]
+      },
+      "rot90": {
+        "M5_oracle": {
+          "ci_high": 1.0,
+          "ci_low": 0.5101091635454027,
+          "den": 4,
+          "num": 4,
+          "value": 1.0
+        },
+        "M5_oracle_clinical": {
+          "ci_high": 1.0,
+          "ci_low": 0.5101091635454027,
+          "den": 4,
+          "num": 4,
+          "value": 1.0
+        },
+        "M5_pre": {
+          "ci_high": 0.4898908364545973,
+          "ci_low": 0.0,
+          "den": 4,
+          "num": 0,
+          "value": 0.0
+        },
+        "P_BOX": {
+          "ci_high": null,
+          "ci_low": null,
+          "den": 0,
+          "num": 0,
+          "value": null
+        },
+        "R_NR": {
+          "ci_high": 0.4898908364545973,
+          "ci_low": 0.0,
+          "den": 4,
+          "num": 0,
+          "value": 0.0
+        },
+        "field_accuracy": {
+          "flag": {
+            "ci_high": null,
+            "ci_low": null,
+            "den": 0,
+            "num": 0,
+            "value": null
+          },
+          "name": {
+            "ci_high": null,
+            "ci_low": null,
+            "den": 0,
+            "num": 0,
+            "value": null
+          },
+          "range": {
+            "ci_high": null,
+            "ci_low": null,
+            "den": 0,
+            "num": 0,
+            "value": null
+          },
+          "unit": {
+            "ci_high": null,
+            "ci_low": null,
+            "den": 0,
+            "num": 0,
+            "value": null
+          },
+          "value": {
+            "ci_high": null,
+            "ci_low": null,
+            "den": 0,
+            "num": 0,
+            "value": null
+          }
+        },
+        "headline_confusion": {
+          "abnormal>unknown": 2,
+          "critical>unknown": 2
+        },
+        "invented_by_decoy": {
+          "end_of_report": 4,
+          "none": 3,
+          "phone": 2
+        },
+        "match_rules": {},
+        "omitted_by_feature": {
+          "flag_column": 46,
+          "flag_first": 46,
+          "paediatric": 28,
+          "plain_table": 28,
+          "sex_labelled_range": 2,
+          "western_grouping": 1
+        },
+        "per_family_M3": {
+          "G01": {
+            "ci_high": 0.11696979849974075,
+            "ci_low": 0.0,
+            "den": 29,
+            "num": 0,
+            "value": 0.0
+          },
+          "G03": {
+            "ci_high": 0.0664135880908964,
+            "ci_low": 0.0,
+            "den": 54,
+            "num": 0,
+            "value": 0.0
+          },
+          "G06": {
+            "ci_high": 0.08762160119728664,
+            "ci_low": 0.0,
+            "den": 40,
+            "num": 0,
+            "value": 0.0
+          },
+          "IN-E": {
+            "ci_high": 0.1071791982550706,
+            "ci_low": 0.0,
+            "den": 32,
+            "num": 0,
+            "value": 0.0
+          }
+        },
+        "pre_review_confusion": {
+          "abnormal>unknown": 2,
+          "critical>unknown": 2
+        },
+        "precision": {
+          "ci_high": 0.2991450484195441,
+          "ci_low": 0.0,
+          "den": 9,
+          "num": 0,
+          "value": 0.0
+        },
+        "recall": {
+          "ci_high": 0.025636822084673896,
+          "ci_low": 0.0,
+          "den": 146,
+          "num": 0,
+          "value": 0.0
+        },
+        "review_actions": {
+          "deleted": 9,
+          "dismissed": 6,
+          "missing": 146
+        },
+        "review_all_jobs": 2,
+        "status": {
+          "empty": 2,
+          "ok": 2
+        },
+        "top_error_signatures": []
+      },
+      "scan": {
+        "M5_oracle": {
+          "ci_high": 0.9633159947665283,
+          "ci_low": 0.8382725651786193,
+          "den": 76,
+          "num": 70,
+          "value": 0.9210526315789473
+        },
+        "M5_oracle_clinical": {
+          "ci_high": 1.0,
+          "ci_low": 0.9518864149348628,
+          "den": 76,
+          "num": 76,
+          "value": 1.0
+        },
+        "M5_pre": {
+          "ci_high": 0.6096740455453538,
+          "ci_low": 0.39032595445464624,
+          "den": 76,
+          "num": 38,
+          "value": 0.5
+        },
+        "P_BOX": {
+          "ci_high": 0.9996685343162143,
+          "ci_low": 0.9956043962106916,
+          "den": 1655,
+          "num": 1653,
+          "value": 0.9987915407854985
+        },
+        "R_NR": {
+          "ci_high": 0.7664894929831328,
+          "ci_low": 0.5492647542871832,
+          "den": 69,
+          "num": 46,
+          "value": 0.6666666666666666
+        },
+        "field_accuracy": {
+          "flag": {
+            "ci_high": 0.848107604819013,
+            "ci_low": 0.811991643471091,
+            "den": 1655,
+            "num": 1375,
+            "value": 0.8308157099697885
+          },
+          "name": {
+            "ci_high": 0.9093038771991249,
+            "ci_low": 0.879801068930324,
+            "den": 1655,
+            "num": 1482,
+            "value": 0.8954682779456193
+          },
+          "range": {
+            "ci_high": 0.8452202950179227,
+            "ci_low": 0.808850649634829,
+            "den": 1655,
+            "num": 1370,
+            "value": 0.8277945619335347
+          },
+          "unit": {
+            "ci_high": 0.8232131883488204,
+            "ci_low": 0.7850426486600518,
+            "den": 1655,
+            "num": 1332,
+            "value": 0.804833836858006
+          },
+          "value": {
+            "ci_high": 0.9245101559224276,
+            "ci_low": 0.8971476298487249,
+            "den": 1655,
+            "num": 1509,
+            "value": 0.9117824773413897
+          }
+        },
+        "headline_confusion": {
+          "abnormal>abnormal": 31,
+          "abnormal>normal": 1,
+          "abnormal>unknown": 2,
+          "critical>abnormal": 1,
+          "critical>critical": 16,
+          "critical>unknown": 1,
+          "normal>normal": 18,
+          "normal>unknown": 6
+        },
+        "invented_by_decoy": {
+          "address": 1,
+          "header_demographic": 6,
+          "interpretive": 13,
+          "none": 101
+        },
+        "match_rules": {
+          "K": 1420,
+          "N": 189,
+          "T": 46
+        },
+        "omitted_by_feature": {
+          "age_labelled_range": 2,
+          "colon_line": 58,
+          "csf": 5,
+          "csf_report": 6,
+          "cumulative": 12,
+          "flag_column": 14,
+          "flag_first": 7,
+          "form_style": 48,
+          "glued_flag": 29,
+          "header_unit": 3,
+          "index_line": 1,
+          "interpretive_table": 7,
+          "method_column": 18,
+          "method_line": 48,
+          "method_under_name": 9,
+          "mixed_specimen": 10,
+          "none": 1,
+          "paediatric": 65,
+          "plain_table": 8,
+          "qualifier": 3,
+          "qualitative_result": 6,
+          "range_absent": 2,
+          "serology": 12,
+          "serology_report": 19,
+          "sex_labelled_range": 16,
+          "si": 44,
+          "technology_column": 7,
+          "two_per_line": 35,
+          "unit_in_brackets": 3,
+          "unlabelled_multivalue": 8,
+          "urine_only": 4,
+          "urine_section": 7
+        },
+        "per_family_M3": {
+          "G01": {
+            "ci_high": 0.6161493324518468,
+            "ci_low": 0.4662804823719892,
+            "den": 166,
+            "num": 90,
+            "value": 0.5421686746987951
+          },
+          "G02": {
+            "ci_high": 0.26284491320528597,
+            "ci_low": 0.1390744552938452,
+            "den": 155,
+            "num": 30,
+            "value": 0.1935483870967742
+          },
+          "G03": {
+            "ci_high": 0.7525679058209164,
+            "ci_low": 0.6200867809530995,
+            "den": 184,
+            "num": 127,
+            "value": 0.6902173913043478
+          },
+          "G04": {
+            "ci_high": 0.053471336520070537,
+            "ci_low": 0.0,
+            "den": 68,
+            "num": 0,
+            "value": 0.0
+          },
+          "G05": {
+            "ci_high": 0.6474047321096716,
+            "ci_low": 0.5155060961453668,
+            "den": 211,
+            "num": 123,
+            "value": 0.5829383886255924
+          },
+          "G06": {
+            "ci_high": 0.11618478031492638,
+            "ci_low": 0.02244960047424143,
+            "den": 96,
+            "num": 5,
+            "value": 0.052083333333333336
+          },
+          "G07": {
+            "ci_high": 0.05500255701354129,
+            "ci_low": 0.0,
+            "den": 66,
+            "num": 0,
+            "value": 0.0
+          },
+          "G08": {
+            "ci_high": 0.5629030873175216,
+            "ci_low": 0.3662764282064395,
+            "den": 95,
+            "num": 44,
+            "value": 0.4631578947368421
+          },
+          "G09": {
+            "ci_high": 0.5784246261091504,
+            "ci_low": 0.35815696338970343,
+            "den": 75,
+            "num": 35,
+            "value": 0.4666666666666667
+          },
+          "G10": {
+            "ci_high": 0.4659269883853082,
+            "ci_low": 0.3007121295888253,
+            "den": 129,
+            "num": 49,
+            "value": 0.3798449612403101
+          },
+          "IN-A": {
+            "ci_high": 0.5139402629777645,
+            "ci_low": 0.3492130043432204,
+            "den": 135,
+            "num": 58,
+            "value": 0.42962962962962964
+          },
+          "IN-B": {
+            "ci_high": 0.3015955079996454,
+            "ci_low": 0.1498221189884963,
+            "den": 111,
+            "num": 24,
+            "value": 0.21621621621621623
+          },
+          "IN-C": {
+            "ci_high": 0.6123344166266406,
+            "ci_low": 0.4498024886025557,
+            "den": 141,
+            "num": 75,
+            "value": 0.5319148936170213
+          },
+          "IN-D": {
+            "ci_high": 0.053471336520070537,
+            "ci_low": 0.0,
+            "den": 68,
+            "num": 0,
+            "value": 0.0
+          },
+          "IN-E": {
+            "ci_high": 0.5903748477849547,
+            "ci_low": 0.44709007056979705,
+            "den": 183,
+            "num": 95,
+            "value": 0.5191256830601093
+          },
+          "UK-A": {
+            "ci_high": 0.7013787224848529,
+            "ci_low": 0.5309159036269087,
+            "den": 121,
+            "num": 75,
+            "value": 0.6198347107438017
+          },
+          "US-A": {
+            "ci_high": 0.6898931944809273,
+            "ci_low": 0.5251741909777458,
+            "den": 131,
+            "num": 80,
+            "value": 0.6106870229007634
+          }
+        },
+        "pre_review_confusion": {
+          "abnormal>abnormal": 25,
+          "abnormal>critical": 2,
+          "abnormal>unknown": 7,
+          "critical>abnormal": 3,
+          "critical>critical": 13,
+          "critical>unknown": 2,
+          "normal>abnormal": 6,
+          "normal>critical": 1,
+          "normal>unknown": 17
+        },
+        "precision": {
+          "ci_high": 0.9426802473968416,
+          "ci_low": 0.9191942709191963,
+          "den": 1776,
+          "num": 1655,
+          "value": 0.9318693693693694
+        },
+        "recall": {
+          "ci_high": 0.8378455026672117,
+          "ci_low": 0.8044249761827141,
+          "den": 2014,
+          "num": 1655,
+          "value": 0.8217477656405164
+        },
+        "review_actions": {
+          "accepted": 618,
+          "added": 103,
+          "deleted": 121,
+          "dismissed": 191,
+          "edited": 1037,
+          "missing": 256
+        },
+        "review_all_jobs": 0,
+        "status": {
+          "ok": 76
+        },
+        "top_error_signatures": [
+          [
+            "unit",
+            167
+          ],
+          [
+            "range",
+            137
+          ],
+          [
+            "name",
+            93
+          ],
+          [
+            "value+flag",
+            63
+          ],
+          [
+            "unit+flag",
+            40
+          ],
+          [
+            "range+flag",
+            30
+          ],
+          [
+            "unit+range+flag",
+            29
+          ],
+          [
+            "flag",
+            27
+          ],
+          [
+            "name+unit",
+            27
+          ],
+          [
+            "value+range+flag",
+            19
+          ],
+          [
+            "unit+range",
+            17
+          ],
+          [
+            "value",
+            17
+          ],
+          [
+            "name+range+flag",
+            16
+          ],
+          [
+            "value+unit+flag",
+            12
+          ],
+          [
+            "value+unit+range+flag",
+            10
+          ],
+          [
+            "name+value+unit+range+flag",
+            9
+          ],
+          [
+            "name+flag",
+            8
+          ],
+          [
+            "name+value+range+flag",
+            8
+          ],
+          [
+            "name+unit+range+flag",
+            7
+          ],
+          [
+            "value+unit",
+            3
+          ]
+        ]
+      }
+    }
+  },
+  "gate": {
+    "failures": [],
+    "mode": "none",
+    "passed": true
+  },
+  "results": {
+    "dev": {
+      "csv": {
+        "M1": {
+          "ci_high": 0.38927965016084126,
+          "ci_low": 0.3150491610672174,
+          "den": 632,
+          "num": 222,
+          "pass": false,
+          "target": "<= 0.5%",
+          "value": 0.3512658227848101
+        },
+        "M2": {
+          "ci_high": 1.0,
+          "ci_low": 0.7575059933447592,
+          "den": 12,
+          "num": 12,
+          "pass": true,
+          "target": "= 100%",
+          "value": 1.0
+        },
+        "M2_post": {
+          "ci_high": 0.9530348578161463,
+          "ci_low": 0.5519691377470266,
+          "den": 12,
+          "num": 10,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.8333333333333334
+        },
+        "M3": {
+          "ci_high": 0.633250938748185,
+          "ci_low": 0.5574936207361665,
+          "den": 641,
+          "num": 382,
+          "pass": false,
+          "target": ">= 92%",
+          "value": 0.5959438377535101
+        },
+        "M4": {
+          "ci_high": 0.006041535617729212,
+          "ci_low": 0.0,
+          "den": 632,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M4_post": {
+          "ci_high": 0.006041535617729212,
+          "ci_low": 0.0,
+          "den": 632,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M5": {
+          "ci_high": 0.9862895787574435,
+          "ci_low": 0.6668604907890041,
+          "den": 13,
+          "num": 12,
+          "pass": false,
+          "target": ">= 98%",
+          "value": 0.9230769230769231
+        },
+        "M6": {
+          "ci_high": 0.9054687942657693,
+          "ci_low": 0.09453120573423074,
+          "den": 2,
+          "num": 1,
+          "pass": false,
+          "target": ">= 90%",
+          "value": 0.5
+        },
+        "M7": {
+          "ci_high": 0.10136781437556286,
+          "ci_low": 0.059666277648548934,
+          "den": 641,
+          "num": 50,
+          "pass": true,
+          "target": "<= 15%",
+          "value": 0.078003120124805
+        },
+        "components": {
+          "M1": {
+            "invented": 0,
+            "omitted": 0,
+            "wrong": 222
+          }
+        },
+        "crashes": {},
+        "jobs": 13,
+        "legibility": {
+          "ci_high": 0.9966161283407443,
+          "ci_low": 0.9816151451494018,
+          "den": 632,
+          "num": 627,
+          "value": 0.9920886075949367
+        }
+      },
+      "native": {
+        "M1": {
+          "ci_high": 0.19445090510582289,
+          "ci_low": 0.17512624983586253,
+          "den": 6192,
+          "num": 1143,
+          "pass": false,
+          "target": "<= 0.5%",
+          "value": 0.18459302325581395
+        },
+        "M2": {
+          "ci_high": 0.8761287474314285,
+          "ci_low": 0.7247785721409385,
+          "den": 101,
+          "num": 82,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.8118811881188119
+        },
+        "M2_post": {
+          "ci_high": 0.7301334835235593,
+          "ci_low": 0.5464746477081652,
+          "den": 101,
+          "num": 65,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.6435643564356436
+        },
+        "M3": {
+          "ci_high": 0.4838869590893502,
+          "ci_low": 0.4608937208476842,
+          "den": 7240,
+          "num": 3420,
+          "pass": false,
+          "target": ">= 92%",
+          "value": 0.4723756906077348
+        },
+        "M4": {
+          "ci_high": 0.004392654770186872,
+          "ci_low": 0.0017149028670120632,
+          "den": 6192,
+          "num": 17,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0027454780361757104
+        },
+        "M4_post": {
+          "ci_high": 0.0006200059905059774,
+          "ci_low": 0.0,
+          "den": 6192,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M5": {
+          "ci_high": 0.8444982019840567,
+          "ci_low": 0.740318757195105,
+          "den": 227,
+          "num": 181,
+          "pass": false,
+          "target": ">= 98%",
+          "value": 0.7973568281938326
+        },
+        "M6": {
+          "ci_high": 0.07555760416399632,
+          "ci_low": 0.0,
+          "den": 47,
+          "num": 0,
+          "pass": false,
+          "target": ">= 90%",
+          "value": 0.0
+        },
+        "M7": {
+          "ci_high": 0.958353668629207,
+          "ci_low": 0.948524618684886,
+          "den": 7039,
+          "num": 6713,
+          "pass": false,
+          "target": "<= 15%",
+          "value": 0.9536866032106833
+        },
+        "components": {
+          "M1": {
+            "invented": 0,
+            "omitted": 1143,
+            "wrong": 0
+          }
+        },
+        "crashes": {},
+        "jobs": 227,
+        "legibility": {
+          "ci_high": 1.0,
+          "ci_low": 0.9993799940094941,
+          "den": 6192,
+          "num": 6192,
+          "value": 1.0
+        }
+      },
+      "photo": {
+        "M1": {
+          "ci_high": 0.3272554243882799,
+          "ci_low": 0.30411022381622843,
+          "den": 6192,
+          "num": 1954,
+          "pass": false,
+          "target": "<= 1.5%",
+          "value": 0.3155684754521964
+        },
+        "M2": {
+          "ci_high": 0.6754684294710318,
+          "ci_low": 0.48668116469928946,
+          "den": 101,
+          "num": 59,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.5841584158415841
+        },
+        "M2_post": {
+          "ci_high": 0.5717501563727235,
+          "ci_low": 0.3805587865183585,
+          "den": 101,
+          "num": 48,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.4752475247524752
+        },
+        "M3": {
+          "ci_high": 0.21630089855571297,
+          "ci_low": 0.19724012842378277,
+          "den": 6931,
+          "num": 1432,
+          "pass": false,
+          "target": ">= 70%",
+          "value": 0.2066079930745924
+        },
+        "M4": {
+          "ci_high": 0.01907221434097477,
+          "ci_low": 0.01285911575124985,
+          "den": 6192,
+          "num": 97,
+          "pass": false,
+          "target": "<= 0.5%",
+          "value": 0.015665374677002585
+        },
+        "M4_post": {
+          "ci_high": 0.0006200059905059774,
+          "ci_low": 0.0,
+          "den": 6192,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M5": {
+          "ci_high": 0.7800862710941815,
+          "ci_low": 0.6937862309241408,
+          "den": 395,
+          "num": 292,
+          "pass": false,
+          "target": ">= 98%",
+          "value": 0.739240506329114
+        },
+        "M6": {
+          "ci_high": 0.0470020428813268,
+          "ci_low": 0.0036398128620662405,
+          "den": 151,
+          "num": 2,
+          "pass": false,
+          "target": ">= 90%",
+          "value": 0.013245033112582781
+        },
+        "M7": {
+          "ci_high": 0.8538600012982044,
+          "ci_low": 0.8360356842971836,
+          "den": 6329,
+          "num": 5349,
+          "pass": null,
+          "target": "info",
+          "value": 0.8451572128298309
+        },
+        "components": {
+          "M1": {
+            "invented": 0,
+            "omitted": 1811,
+            "wrong": 143
+          }
+        },
+        "crashes": {},
+        "jobs": 395,
+        "legibility": {
+          "ci_high": 0.9526418955176966,
+          "ci_low": 0.9415062257375676,
+          "den": 6192,
+          "num": 5866,
+          "value": 0.9473514211886305
+        }
+      },
+      "rot90": {
+        "M1": {
+          "ci_high": 0.32672895292291515,
+          "ci_low": 0.2235452629091885,
+          "den": 283,
+          "num": 77,
+          "pass": false,
+          "target": "<= 1.5%",
+          "value": 0.27208480565371024
+        },
+        "M2": {
+          "ci_high": 0.5614970317550454,
+          "ci_low": 5.551115123125783e-17,
+          "den": 3,
+          "num": 0,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.0
+        },
+        "M2_post": {
+          "ci_high": 0.5614970317550454,
+          "ci_low": 5.551115123125783e-17,
+          "den": 3,
+          "num": 0,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.0
+        },
+        "M3": {
+          "ci_high": 0.01325365541673796,
+          "ci_low": 0.0,
+          "den": 286,
+          "num": 0,
+          "pass": false,
+          "target": ">= 80%",
+          "value": 0.0
+        },
+        "M4": {
+          "ci_high": 0.013392271941746883,
+          "ci_low": 8.673617379884035e-19,
+          "den": 283,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M4_post": {
+          "ci_high": 0.013392271941746883,
+          "ci_low": 8.673617379884035e-19,
+          "den": 283,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M5": {
+          "ci_high": 0.37735843645159567,
+          "ci_low": 0.016232172885884855,
+          "den": 11,
+          "num": 1,
+          "pass": false,
+          "target": ">= 98%",
+          "value": 0.09090909090909091
+        },
+        "M6": {
+          "ci_high": 0.4898908364545973,
+          "ci_low": 0.0,
+          "den": 4,
+          "num": 0,
+          "pass": false,
+          "target": ">= 90%",
+          "value": 0.0
+        },
+        "M7": {
+          "ci_high": 1.0,
+          "ci_low": 0.8318207759473837,
+          "den": 19,
+          "num": 19,
+          "pass": null,
+          "target": "info",
+          "value": 1.0
+        },
+        "components": {
+          "M1": {
+            "invented": 0,
+            "omitted": 77,
+            "wrong": 0
+          }
+        },
+        "crashes": {},
+        "jobs": 11,
+        "legibility": {
+          "ci_high": 0.6149961263993166,
+          "ci_low": 0.5000500044343313,
+          "den": 283,
+          "num": 158,
+          "value": 0.558303886925795
+        }
+      },
+      "scan": {
+        "M1": {
+          "ci_high": 0.14325436944956277,
+          "ci_low": 0.12625566722889814,
+          "den": 6192,
+          "num": 833,
+          "pass": false,
+          "target": "<= 1.5%",
+          "value": 0.13452842377260982
+        },
+        "M2": {
+          "ci_high": 0.9078839858290012,
+          "ci_low": 0.7693290251176347,
+          "den": 101,
+          "num": 86,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.8514851485148515
+        },
+        "M2_post": {
+          "ci_high": 0.7569212390669902,
+          "ci_low": 0.576916160695436,
+          "den": 101,
+          "num": 68,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.6732673267326733
+        },
+        "M3": {
+          "ci_high": 0.40514044749315026,
+          "ci_low": 0.3814844260196417,
+          "den": 6548,
+          "num": 2575,
+          "pass": false,
+          "target": ">= 80%",
+          "value": 0.3932498472816127
+        },
+        "M4": {
+          "ci_high": 0.008038060961855118,
+          "ci_low": 0.0042026426334124175,
+          "den": 6192,
+          "num": 36,
+          "pass": false,
+          "target": "<= 0.5%",
+          "value": 0.005813953488372093
+        },
+        "M4_post": {
+          "ci_high": 0.0006200059905059774,
+          "ci_low": 0.0,
+          "den": 6192,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M5": {
+          "ci_high": 0.8945753584806876,
+          "ci_low": 0.8028730150589051,
+          "den": 227,
+          "num": 194,
+          "pass": false,
+          "target": ">= 98%",
+          "value": 0.8546255506607929
+        },
+        "M6": {
+          "ci_high": 0.07555760416399632,
+          "ci_low": 0.0,
+          "den": 47,
+          "num": 0,
+          "pass": false,
+          "target": ">= 90%",
+          "value": 0.0
+        },
+        "M7": {
+          "ci_high": 0.7166579361804671,
+          "ci_low": 0.6940639049586314,
+          "den": 6251,
+          "num": 4410,
+          "pass": null,
+          "target": "info",
+          "value": 0.7054871220604704
+        },
+        "components": {
+          "M1": {
+            "invented": 0,
+            "omitted": 796,
+            "wrong": 37
+          }
+        },
+        "crashes": {},
+        "jobs": 227,
+        "legibility": {
+          "ci_high": 0.959985110752105,
+          "ci_low": 0.9496572739761747,
+          "den": 6192,
+          "num": 5914,
+          "value": 0.9551033591731266
+        }
+      }
+    },
+    "heldout": {
+      "csv": {
+        "M1": {
+          "ci_high": 0.3597597769731009,
+          "ci_low": 0.20908434009153234,
+          "den": 133,
+          "num": 37,
+          "pass": false,
+          "target": "<= 0.5%",
+          "value": 0.2781954887218045
+        },
+        "M2": {
+          "ci_high": null,
+          "ci_low": null,
+          "den": 0,
+          "num": 0,
+          "pass": null,
+          "target": "= 100%",
+          "value": null
+        },
+        "M2_post": {
+          "ci_high": null,
+          "ci_low": null,
+          "den": 0,
+          "num": 0,
+          "pass": null,
+          "target": "= 100%",
+          "value": null
+        },
+        "M3": {
+          "ci_high": 0.48514842325596497,
+          "ci_low": 0.3231466609750653,
+          "den": 137,
+          "num": 55,
+          "pass": false,
+          "target": ">= 92%",
+          "value": 0.40145985401459855
+        },
+        "M4": {
+          "ci_high": 0.02807233168807166,
+          "ci_low": 0.0,
+          "den": 133,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M4_post": {
+          "ci_high": 0.02807233168807166,
+          "ci_low": 0.0,
+          "den": 133,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M5": {
+          "ci_high": 0.9385080552796037,
+          "ci_low": 0.2076596008020477,
+          "den": 3,
+          "num": 2,
+          "pass": false,
+          "target": ">= 98%",
+          "value": 0.6666666666666666
+        },
+        "M6": {
+          "ci_high": 0.6576197724933469,
+          "ci_low": 0.0,
+          "den": 2,
+          "num": 0,
+          "pass": false,
+          "target": ">= 90%",
+          "value": 0.0
+        },
+        "M7": {
+          "ci_high": 0.4108510953959902,
+          "ci_low": 0.2554403475246919,
+          "den": 137,
+          "num": 45,
+          "pass": false,
+          "target": "<= 15%",
+          "value": 0.3284671532846715
+        },
+        "components": {
+          "M1": {
+            "invented": 0,
+            "omitted": 0,
+            "wrong": 37
+          }
+        },
+        "crashes": {},
+        "jobs": 3,
+        "legibility": {
+          "ci_high": 0.9958664155348265,
+          "ci_low": 0.9468303454594498,
+          "den": 133,
+          "num": 131,
+          "value": 0.9849624060150376
+        }
+      },
+      "native": {
+        "M1": {
+          "ci_high": 0.2005696457154757,
+          "ci_low": 0.16672736300608348,
+          "den": 2005,
+          "num": 367,
+          "pass": false,
+          "target": "<= 0.5%",
+          "value": 0.18304239401496258
+        },
+        "M2": {
+          "ci_high": 0.8226991751715074,
+          "ci_low": 0.5663145942523844,
+          "den": 45,
+          "num": 32,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.7111111111111111
+        },
+        "M2_post": {
+          "ci_high": 0.7297511343499083,
+          "ci_low": 0.45451854590351387,
+          "den": 45,
+          "num": 27,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.6
+        },
+        "M3": {
+          "ci_high": 0.3921771407785632,
+          "ci_low": 0.3525604162106207,
+          "den": 2284,
+          "num": 850,
+          "pass": false,
+          "target": ">= 92%",
+          "value": 0.37215411558669004
+        },
+        "M4": {
+          "ci_high": 0.001912275756668863,
+          "ci_low": 0.0,
+          "den": 2005,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M4_post": {
+          "ci_high": 0.001912275756668863,
+          "ci_low": 0.0,
+          "den": 2005,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M5": {
+          "ci_high": 0.8467037990895051,
+          "ci_low": 0.660461714721147,
+          "den": 77,
+          "num": 59,
+          "pass": false,
+          "target": ">= 98%",
+          "value": 0.7662337662337663
+        },
+        "M6": {
+          "ci_high": 0.2153108027376358,
+          "ci_low": 1.3877787807814457e-17,
+          "den": 14,
+          "num": 0,
+          "pass": false,
+          "target": ">= 90%",
+          "value": 0.0
+        },
+        "M7": {
+          "ci_high": 0.9466631194177204,
+          "ci_low": 0.9266930015278882,
+          "den": 2269,
+          "num": 2127,
+          "pass": false,
+          "target": "<= 15%",
+          "value": 0.9374173644777435
+        },
+        "components": {
+          "M1": {
+            "invented": 0,
+            "omitted": 367,
+            "wrong": 0
+          }
+        },
+        "crashes": {},
+        "jobs": 77,
+        "legibility": {
+          "ci_high": 1.0,
+          "ci_low": 0.9980877242433313,
+          "den": 2005,
+          "num": 2005,
+          "value": 1.0
+        }
+      },
+      "photo": {
+        "M1": {
+          "ci_high": 0.34550300273790807,
+          "ci_low": 0.3045440445722856,
+          "den": 2005,
+          "num": 651,
+          "pass": false,
+          "target": "<= 1.5%",
+          "value": 0.32468827930174565
+        },
+        "M2": {
+          "ci_high": 0.6299553535541681,
+          "ci_low": 0.349570237528785,
+          "den": 45,
+          "num": 22,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.4888888888888889
+        },
+        "M2_post": {
+          "ci_high": 0.5237006551911048,
+          "ci_low": 0.25108084672137915,
+          "den": 45,
+          "num": 17,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.37777777777777777
+        },
+        "M3": {
+          "ci_high": 0.17961903308905228,
+          "ci_low": 0.1491010616931759,
+          "den": 2259,
+          "num": 370,
+          "pass": false,
+          "target": ">= 70%",
+          "value": 0.1637892872952634
+        },
+        "M4": {
+          "ci_high": 0.01595913822299739,
+          "ci_low": 0.006860710809591627,
+          "den": 2005,
+          "num": 21,
+          "pass": false,
+          "target": "<= 0.5%",
+          "value": 0.010473815461346634
+        },
+        "M4_post": {
+          "ci_high": 0.001912275756668863,
+          "ci_low": 0.0,
+          "den": 2005,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M5": {
+          "ci_high": 0.6948020353496082,
+          "ci_low": 0.5317374963621947,
+          "den": 133,
+          "num": 82,
+          "pass": false,
+          "target": ">= 98%",
+          "value": 0.6165413533834586
+        },
+        "M6": {
+          "ci_high": 0.08379879086570391,
+          "ci_low": 0.0,
+          "den": 42,
+          "num": 0,
+          "pass": false,
+          "target": ">= 90%",
+          "value": 0.0
+        },
+        "M7": {
+          "ci_high": 0.8717368118575799,
+          "ci_low": 0.8416413025279639,
+          "den": 2075,
+          "num": 1779,
+          "pass": null,
+          "target": "info",
+          "value": 0.8573493975903614
+        },
+        "components": {
+          "M1": {
+            "invented": 0,
+            "omitted": 584,
+            "wrong": 67
+          }
+        },
+        "crashes": {},
+        "jobs": 133,
+        "legibility": {
+          "ci_high": 0.9377570628454305,
+          "ci_low": 0.9149732471938844,
+          "den": 2005,
+          "num": 1859,
+          "value": 0.9271820448877806
+        }
+      },
+      "rot90": {
+        "M1": {
+          "ci_high": 0.363457794753274,
+          "ci_low": 0.11074791842995879,
+          "den": 38,
+          "num": 8,
+          "pass": false,
+          "target": "<= 1.5%",
+          "value": 0.21052631578947367
+        },
+        "M2": {
+          "ci_high": null,
+          "ci_low": null,
+          "den": 0,
+          "num": 0,
+          "pass": null,
+          "target": "= 100%",
+          "value": null
+        },
+        "M2_post": {
+          "ci_high": null,
+          "ci_low": null,
+          "den": 0,
+          "num": 0,
+          "pass": null,
+          "target": "= 100%",
+          "value": null
+        },
+        "M3": {
+          "ci_high": 0.08966685370757144,
+          "ci_low": 0.0,
+          "den": 39,
+          "num": 0,
+          "pass": false,
+          "target": ">= 80%",
+          "value": 0.0
+        },
+        "M4": {
+          "ci_high": 0.09180986822558396,
+          "ci_low": 0.0,
+          "den": 38,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M4_post": {
+          "ci_high": 0.09180986822558396,
+          "ci_low": 0.0,
+          "den": 38,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M5": {
+          "ci_high": 0.4898908364545973,
+          "ci_low": 0.0,
+          "den": 4,
+          "num": 0,
+          "pass": false,
+          "target": ">= 98%",
+          "value": 0.0
+        },
+        "M6": {
+          "ci_high": 0.6576197724933469,
+          "ci_low": 0.0,
+          "den": 2,
+          "num": 0,
+          "pass": false,
+          "target": ">= 90%",
+          "value": 0.0
+        },
+        "M7": {
+          "ci_high": 1.0,
+          "ci_low": 0.7008549515804559,
+          "den": 9,
+          "num": 9,
+          "pass": null,
+          "target": "info",
+          "value": 1.0
+        },
+        "components": {
+          "M1": {
+            "invented": 0,
+            "omitted": 8,
+            "wrong": 0
+          }
+        },
+        "crashes": {},
+        "jobs": 4,
+        "legibility": {
+          "ci_high": 0.39206812363239807,
+          "ci_low": 0.12993707017054082,
+          "den": 38,
+          "num": 9,
+          "value": 0.23684210526315788
+        }
+      },
+      "scan": {
+        "M1": {
+          "ci_high": 0.1995382910377845,
+          "ci_low": 0.16576752022892519,
+          "den": 2005,
+          "num": 365,
+          "pass": false,
+          "target": "<= 1.5%",
+          "value": 0.18204488778054864
+        },
+        "M2": {
+          "ci_high": 0.8910387319216871,
+          "ci_low": 0.6617703088385799,
+          "den": 45,
+          "num": 36,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.8
+        },
+        "M2_post": {
+          "ci_high": 0.7864112506566996,
+          "ci_low": 0.5207048830990042,
+          "den": 45,
+          "num": 30,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.6666666666666666
+        },
+        "M3": {
+          "ci_high": 0.31336940122450396,
+          "ci_low": 0.2746694372872994,
+          "den": 2125,
+          "num": 624,
+          "pass": false,
+          "target": ">= 80%",
+          "value": 0.2936470588235294
+        },
+        "M4": {
+          "ci_high": 0.006513670446954326,
+          "ci_low": 0.0013721976742631517,
+          "den": 2005,
+          "num": 6,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0029925187032418953
+        },
+        "M4_post": {
+          "ci_high": 0.001912275756668863,
+          "ci_low": 0.0,
+          "den": 2005,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M5": {
+          "ci_high": 0.8782359907234338,
+          "ci_low": 0.7031488665717038,
+          "den": 77,
+          "num": 62,
+          "pass": false,
+          "target": ">= 98%",
+          "value": 0.8051948051948052
+        },
+        "M6": {
+          "ci_high": 0.2153108027376358,
+          "ci_low": 1.3877787807814457e-17,
+          "den": 14,
+          "num": 0,
+          "pass": false,
+          "target": ">= 90%",
+          "value": 0.0
+        },
+        "M7": {
+          "ci_high": 0.7892774319864285,
+          "ci_low": 0.7527795401765284,
+          "den": 2031,
+          "num": 1567,
+          "pass": null,
+          "target": "info",
+          "value": 0.7715411127523387
+        },
+        "components": {
+          "M1": {
+            "invented": 0,
+            "omitted": 328,
+            "wrong": 37
+          }
+        },
+        "crashes": {},
+        "jobs": 77,
+        "legibility": {
+          "ci_high": 0.9460485298408446,
+          "ci_low": 0.924602557292116,
+          "den": 2005,
+          "num": 1877,
+          "value": 0.9361596009975063
+        }
+      }
+    },
+    "test": {
+      "csv": {
+        "M1": {
+          "ci_high": 0.03562135437245191,
+          "ci_low": 0.0,
+          "den": 104,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M2": {
+          "ci_high": 1.0,
+          "ci_low": 0.5101091635454027,
+          "den": 4,
+          "num": 4,
+          "pass": true,
+          "target": "= 100%",
+          "value": 1.0
+        },
+        "M2_post": {
+          "ci_high": 1.0,
+          "ci_low": 0.5101091635454027,
+          "den": 4,
+          "num": 4,
+          "pass": true,
+          "target": "= 100%",
+          "value": 1.0
+        },
+        "M3": {
+          "ci_high": 0.9608893475692311,
+          "ci_low": 0.8568137681765711,
+          "den": 105,
+          "num": 97,
+          "pass": true,
+          "target": ">= 92%",
+          "value": 0.9238095238095239
+        },
+        "M4": {
+          "ci_high": 0.03562135437245191,
+          "ci_low": 0.0,
+          "den": 104,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M4_post": {
+          "ci_high": 0.03562135437245191,
+          "ci_low": 0.0,
+          "den": 104,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M5": {
+          "ci_high": 1.0,
+          "ci_low": 0.5101091635454027,
+          "den": 4,
+          "num": 4,
+          "pass": true,
+          "target": ">= 98%",
+          "value": 1.0
+        },
+        "M6": {
+          "ci_high": null,
+          "ci_low": null,
+          "den": 0,
+          "num": 0,
+          "pass": null,
+          "target": ">= 90%",
+          "value": null
+        },
+        "M7": {
+          "ci_high": 0.20037199662310815,
+          "ci_low": 0.0738016422092698,
+          "den": 105,
+          "num": 13,
+          "pass": true,
+          "target": "<= 15%",
+          "value": 0.12380952380952381
+        },
+        "components": {
+          "M1": {
+            "invented": 0,
+            "omitted": 0,
+            "wrong": 0
+          }
+        },
+        "crashes": {},
+        "jobs": 4,
+        "legibility": {
+          "ci_high": 0.9999999999999999,
+          "ci_low": 0.9643786456275479,
+          "den": 104,
+          "num": 104,
+          "value": 1.0
+        }
+      },
+      "native": {
+        "M1": {
+          "ci_high": 0.17446939478657172,
+          "ci_low": 0.14262264236219538,
+          "den": 2014,
+          "num": 318,
+          "pass": false,
+          "target": "<= 0.5%",
+          "value": 0.15789473684210525
+        },
+        "M2": {
+          "ci_high": 0.8251052135016799,
+          "ci_low": 0.5421686408886435,
+          "den": 37,
+          "num": 26,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.7027027027027027
+        },
+        "M2_post": {
+          "ci_high": 0.7593600082420173,
+          "ci_low": 0.46100430439217654,
+          "den": 37,
+          "num": 23,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.6216216216216216
+        },
+        "M3": {
+          "ci_high": 0.5362629771639159,
+          "ci_low": 0.49560827731768253,
+          "den": 2318,
+          "num": 1196,
+          "pass": false,
+          "target": ">= 92%",
+          "value": 0.5159620362381363
+        },
+        "M4": {
+          "ci_high": 0.004370505359071831,
+          "ci_low": 0.0005067156820925533,
+          "den": 2014,
+          "num": 3,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0014895729890764648
+        },
+        "M4_post": {
+          "ci_high": 0.0019037466020443573,
+          "ci_low": 0.0,
+          "den": 2014,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M5": {
+          "ci_high": 0.8972198094472776,
+          "ci_low": 0.729021253009869,
+          "den": 76,
+          "num": 63,
+          "pass": false,
+          "target": ">= 98%",
+          "value": 0.8289473684210527
+        },
+        "M6": {
+          "ci_high": 0.20388330103584862,
+          "ci_low": 0.0,
+          "den": 15,
+          "num": 0,
+          "pass": false,
+          "target": ">= 90%",
+          "value": 0.0
+        },
+        "M7": {
+          "ci_high": 0.9499686996622467,
+          "ci_low": 0.9307145289526579,
+          "den": 2308,
+          "num": 2172,
+          "pass": false,
+          "target": "<= 15%",
+          "value": 0.9410745233968805
+        },
+        "components": {
+          "M1": {
+            "invented": 0,
+            "omitted": 318,
+            "wrong": 0
+          }
+        },
+        "crashes": {},
+        "jobs": 76,
+        "legibility": {
+          "ci_high": 1.0,
+          "ci_low": 0.9980962533979556,
+          "den": 2014,
+          "num": 2014,
+          "value": 1.0
+        }
+      },
+      "photo": {
+        "M1": {
+          "ci_high": 0.3701440683864737,
+          "ci_low": 0.3285438551160302,
+          "den": 2014,
+          "num": 703,
+          "pass": false,
+          "target": "<= 1.5%",
+          "value": 0.3490566037735849
+        },
+        "M2": {
+          "ci_high": 0.6896143019562697,
+          "ci_low": 0.3838404689217949,
+          "den": 37,
+          "num": 20,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.5405405405405406
+        },
+        "M2_post": {
+          "ci_high": 0.6161595310782052,
+          "ci_low": 0.3103856980437303,
+          "den": 37,
+          "num": 17,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.4594594594594595
+        },
+        "M3": {
+          "ci_high": 0.25550135278650526,
+          "ci_low": 0.22052716233991787,
+          "den": 2273,
+          "num": 540,
+          "pass": false,
+          "target": ">= 70%",
+          "value": 0.23757149142102948
+        },
+        "M4": {
+          "ci_high": 0.014083770324024629,
+          "ci_low": 0.005660822912739886,
+          "den": 2014,
+          "num": 18,
+          "pass": false,
+          "target": "<= 0.5%",
+          "value": 0.00893743793445879
+        },
+        "M4_post": {
+          "ci_high": 0.0019037466020443573,
+          "ci_low": 0.0,
+          "den": 2014,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M5": {
+          "ci_high": 0.8359079306640849,
+          "ci_low": 0.6941217129003106,
+          "den": 132,
+          "num": 102,
+          "pass": false,
+          "target": ">= 98%",
+          "value": 0.7727272727272727
+        },
+        "M6": {
+          "ci_high": 0.15455498004063967,
+          "ci_low": 0.012849260094380227,
+          "den": 43,
+          "num": 2,
+          "pass": false,
+          "target": ">= 90%",
+          "value": 0.046511627906976744
+        },
+        "M7": {
+          "ci_high": 0.8435577953331034,
+          "ci_low": 0.8106804922085981,
+          "den": 2026,
+          "num": 1677,
+          "pass": null,
+          "target": "info",
+          "value": 0.8277393879565647
+        },
+        "components": {
+          "M1": {
+            "invented": 0,
+            "omitted": 645,
+            "wrong": 58
+          }
+        },
+        "crashes": {},
+        "jobs": 132,
+        "legibility": {
+          "ci_high": 0.9526700266889871,
+          "ci_low": 0.9324341980224073,
+          "den": 2014,
+          "num": 1900,
+          "value": 0.9433962264150944
+        }
+      },
+      "rot90": {
+        "M1": {
+          "ci_high": 0.5867239149712449,
+          "ci_low": 0.42662352582211577,
+          "den": 146,
+          "num": 74,
+          "pass": false,
+          "target": "<= 1.5%",
+          "value": 0.5068493150684932
+        },
+        "M2": {
+          "ci_high": 0.43448246478317476,
+          "ci_low": 0.0,
+          "den": 5,
+          "num": 0,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.0
+        },
+        "M2_post": {
+          "ci_high": 0.43448246478317476,
+          "ci_low": 0.0,
+          "den": 5,
+          "num": 0,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.0
+        },
+        "M3": {
+          "ci_high": 0.024184232814371848,
+          "ci_low": 0.0,
+          "den": 155,
+          "num": 0,
+          "pass": false,
+          "target": ">= 80%",
+          "value": 0.0
+        },
+        "M4": {
+          "ci_high": 0.025636822084673896,
+          "ci_low": 0.0,
+          "den": 146,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M4_post": {
+          "ci_high": 0.025636822084673896,
+          "ci_low": 0.0,
+          "den": 146,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M5": {
+          "ci_high": 0.4898908364545973,
+          "ci_low": 0.0,
+          "den": 4,
+          "num": 0,
+          "pass": false,
+          "target": ">= 98%",
+          "value": 0.0
+        },
+        "M6": {
+          "ci_high": null,
+          "ci_low": null,
+          "den": 0,
+          "num": 0,
+          "pass": null,
+          "target": ">= 90%",
+          "value": null
+        },
+        "M7": {
+          "ci_high": 1.0,
+          "ci_low": 0.7961166989641515,
+          "den": 15,
+          "num": 15,
+          "pass": null,
+          "target": "info",
+          "value": 1.0
+        },
+        "components": {
+          "M1": {
+            "invented": 0,
+            "omitted": 74,
+            "wrong": 0
+          }
+        },
+        "crashes": {},
+        "jobs": 4,
+        "legibility": {
+          "ci_high": 0.8402505520191177,
+          "ci_low": 0.7069945205086683,
+          "den": 146,
+          "num": 114,
+          "value": 0.7808219178082192
+        }
+      },
+      "scan": {
+        "M1": {
+          "ci_high": 0.14808410851081855,
+          "ci_low": 0.11845886317290816,
+          "den": 2014,
+          "num": 267,
+          "pass": false,
+          "target": "<= 1.5%",
+          "value": 0.13257199602780537
+        },
+        "M2": {
+          "ci_high": 0.9571481005958853,
+          "ci_low": 0.7529146845587398,
+          "den": 37,
+          "num": 33,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.8918918918918919
+        },
+        "M2_post": {
+          "ci_high": 0.8861348800661442,
+          "ci_low": 0.6280485160803084,
+          "den": 37,
+          "num": 29,
+          "pass": false,
+          "target": "= 100%",
+          "value": 0.7837837837837838
+        },
+        "M3": {
+          "ci_high": 0.44732041352140356,
+          "ci_low": 0.40540359334646253,
+          "den": 2135,
+          "num": 910,
+          "pass": false,
+          "target": ">= 80%",
+          "value": 0.4262295081967213
+        },
+        "M4": {
+          "ci_high": 0.005798657949033352,
+          "ci_low": 0.0010608793848777163,
+          "den": 2014,
+          "num": 5,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0024826216484607746
+        },
+        "M4_post": {
+          "ci_high": 0.0019037466020443573,
+          "ci_low": 0.0,
+          "den": 2014,
+          "num": 0,
+          "pass": true,
+          "target": "<= 0.5%",
+          "value": 0.0
+        },
+        "M5": {
+          "ci_high": 0.9172148373084233,
+          "ci_low": 0.7591255101452948,
+          "den": 76,
+          "num": 65,
+          "pass": false,
+          "target": ">= 98%",
+          "value": 0.8552631578947368
+        },
+        "M6": {
+          "ci_high": 0.20388330103584862,
+          "ci_low": 0.0,
+          "den": 15,
+          "num": 0,
+          "pass": false,
+          "target": ">= 90%",
+          "value": 0.0
+        },
+        "M7": {
+          "ci_high": 0.7200901914022688,
+          "ci_low": 0.6806171689735023,
+          "den": 2065,
+          "num": 1447,
+          "pass": null,
+          "target": "info",
+          "value": 0.700726392251816
+        },
+        "components": {
+          "M1": {
+            "invented": 0,
+            "omitted": 256,
+            "wrong": 11
+          }
+        },
+        "crashes": {},
+        "jobs": 76,
+        "legibility": {
+          "ci_high": 0.9581045246497825,
+          "ci_low": 0.9388935978180922,
+          "den": 2014,
+          "num": 1912,
+          "value": 0.9493545183714002
+        }
+      }
+    }
+  },
+  "run": {
+    "adapter": {
+      "name": "extracted_rows",
+      "version": "1"
+    },
+    "gate_mode": "none",
+    "git_sha": "55239635bbed5c3a7fbd5cbd792c9c51f82fea1f",
+    "judge": {
+      "digest": "b238d8927b700e185c9b98ac16e3fdad92816300544b4ebf3d3b5933db91813e",
+      "modules": {
+        "tools/eval/adapters/__init__.py": "0a4b33ff8d4b5fd0a3bca8d3bdd69b7fb2e323aa9acb38507b5d96909b095c3f",
+        "tools/eval/adapters/base.py": "1ab028b4b572e7378f7a89750f1fa836eb01c5864679cf47b140705e2703c4f8",
+        "tools/eval/adapters/extracted_rows.py": "b7a2756840f180f6b53184fe392e567534b85543d837979e8b9f9b70dd7c2466",
+        "tools/eval/adapters/pipeline_v0.py": "11d38107a7fe42f99a880154e72ec2325ebff38b5110d94fa9bf362a242e660c",
+        "tools/eval/gate.py": "13e910467a499c740100347ffbfee2943639f94fe78ce5549107139c1279b68c",
+        "tools/eval/geometry.py": "5910aff986cb4c348bcaf02115b4b9b02ee160cbe36372f9f15e6334d36f484e",
+        "tools/eval/match.py": "a7d6242b1f53a29154c05f695066bec5a3ac6692afe93425e66b1be141183f95",
+        "tools/eval/metrics.py": "d52713c1579133bdf522ace12952483a6582ad3e812b655d61bbd88df73f6f56",
+        "tools/eval/ocr_cache.py": "db60ac14a63b0848e606276219c96b2e483e6acf1b2e01186d47f1783e87aeb2",
+        "tools/eval/review_sim.py": "6aedd2d9dcfa6be8d8446312246d72a65f81283c38c8b5df92dc5196cdd5b07b",
+        "tools/eval/run.py": "2d2b0b2c057c7f2a1e925b8480c64795b43f889f76d98e1262b4e987c8834bfa",
+        "tools/eval/targets.py": "37e056b3f55a48917bad20fc1f81150d163d0440e0567b6d0d0cdf2c7ae64dd6"
+      }
+    },
+    "profile": "full",
+    "renderings": [
+      "native",
+      "csv",
+      "scan",
+      "photo",
+      "rot90"
+    ],
+    "samples": {
+      "first": null,
+      "fractions": {
+        "csv": 1.0,
+        "native": 1.0,
+        "photo": 1.0,
+        "rot90": 1.0,
+        "scan": 1.0
+      }
+    },
+    "scorer": {
+      "name": "confirmed_v1",
+      "version": "1"
+    },
+    "shard": null,
+    "splits": [
+      "dev",
+      "test",
+      "heldout"
+    ]
+  },
+  "runtime": {
+    "ocr_cache": {
+      "hits": 706,
+      "misses": 1304
+    },
+    "per_rendering": {
+      "csv": {
+        "n": 20,
+        "p50": 0.09932788300011453,
+        "p95": 0.1792528770001809
+      },
+      "native": {
+        "n": 380,
+        "p50": 4.3508090469995295,
+        "p95": 13.640121402999284
+      },
+      "photo": {
+        "n": 660,
+        "p50": 4.857726473000184,
+        "p95": 8.58249685300052
+      },
+      "rot90": {
+        "n": 19,
+        "p50": 5.908585254999707,
+        "p95": 21.195262528000058
+      },
+      "scan": {
+        "n": 380,
+        "p50": 11.790754308999567,
+        "p95": 23.767858357000478
+      }
+    },
+    "wall_s": 2574.38
+  },
+  "schema": "vaidya-eval-metrics/1"
+}

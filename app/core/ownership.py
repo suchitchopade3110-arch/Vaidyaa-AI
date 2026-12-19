@@ -51,6 +51,41 @@ async def require_job_owner(
     return record
 
 
+def require_job_owner_for(pipeline: str):
+    """`require_job_owner` that also requires the job to belong to `pipeline` ("report" | "image" | "claim").
+
+    The one shared check for the image and claim routes (P2 review F3): a job of another pipeline (notably a
+    report job, whose unconfirmed pre-P2 Celery result must stay unreadable, S1) answers the same 404 "Job not
+    found" as an unknown or foreign id, so the pipeline of someone's job id is not revealed either."""
+
+    async def dependency(record: AsyncJobRecord = Depends(require_job_owner)) -> AsyncJobRecord:
+        if record.pipeline != pipeline:
+            raise HTTPException(status_code=404, detail="Job not found")
+        return record
+
+    return dependency
+
+
+def is_admin(user: dict) -> bool:
+    return user.get("role") == "admin"
+
+
+async def get_owned_job(db: AsyncSession, task_id: str, user: dict, *, allow_admin: bool = False) -> AsyncJobRecord | None:
+    """Return the AsyncJobRecord for `task_id` if `user` owns it (or is an
+    admin and `allow_admin` is set); otherwise None. Non-raising variant of
+    `require_job_owner` for routes whose id isn't a path param named
+    task_id (QR minting, sign-off)."""
+    if not task_id:
+        return None
+    result = await db.execute(select(AsyncJobRecord).where(AsyncJobRecord.id == str(task_id)))
+    record = result.scalar_one_or_none()
+    if record is None:
+        return None
+    if str(record.user_id) == str(user.get("sub")) or (allow_admin and is_admin(user)):
+        return record
+    return None
+
+
 async def record_job_ownership(
     db: AsyncSession,
     task_id: str,

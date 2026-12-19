@@ -7,15 +7,17 @@ import qrcode
 from celery.result import AsyncResult
 from fastapi import HTTPException
 from jose import JWTError, jwt
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.models.async_job import AsyncJobRecord
 from app.models.patient import Patient
 from app.models.qr_access import QRAuditLog, QRToken
 from app.models.report import Report
 from app.models.sign_off import SignOff
 from app.services.pdf_report import generate_report_pdf
+from app.services.review.gate import REPORT_PIPELINE, GateRefusal, require_confirmed_result, require_shareable
 from app.workers.celery_app import celery_app
 
 QR_EXPIRY_MINUTES = 30
@@ -50,6 +52,20 @@ async def find_report(report_id: str, db: AsyncSession) -> Report | None:
     return result.scalar_one_or_none()
 
 
+async def resolve_report_job(report_id: str, db: AsyncSession) -> tuple[Report | None, AsyncJobRecord | None]:
+    """The ``reports`` row (by row id or job id) and the job behind ``report_id``."""
+    report = await find_report(report_id, db)
+    job_id = report.celery_task_id if report and report.celery_task_id else report_id
+    job = (await db.execute(select(AsyncJobRecord).where(AsyncJobRecord.id == str(job_id)))).scalar_one_or_none()
+    return report, job
+
+
+def is_report_result(report: Report | None, job: AsyncJobRecord | None) -> bool:
+    """Report-pipeline data goes through the S1 gate. Any ``reports`` row is report data: only report jobs write
+    that table, and a row whose job is unknown or not a report job is never a confirmed result."""
+    return report is not None or (job is not None and job.pipeline == REPORT_PIPELINE)
+
+
 async def require_signed_off(report_id: str, report: Report | None, db: AsyncSession) -> None:
     """REG-02 — refuse to mint a QR share token for an unsigned report.
 
@@ -76,7 +92,13 @@ async def require_signed_off(report_id: str, report: Report | None, db: AsyncSes
 
 
 async def generate_report_token(report_id: str, db: AsyncSession, patient_id: str | None = None) -> str:
-    report = await find_report(report_id, db)
+    """Mint a one-time share token. Report jobs: the S1 gate first (409 unless completed from a confirmed
+    extraction; AC-1.1), then the sign-off (403 NOT_SIGNED_OFF)."""
+    report, job = await resolve_report_job(report_id, db)
+    if is_report_result(report, job):
+        if job is None or job.pipeline != REPORT_PIPELINE:
+            raise GateRefusal("LEGACY_UNCONFIRMED")
+        await require_confirmed_result(db, job)
     await require_signed_off(report_id, report, db)
     resolved_report_id = str(report.id) if report else report_id
     resolved_patient_id = patient_id or (str(report.patient_id) if report and report.patient_id else None)
@@ -130,6 +152,25 @@ async def validate_report_token(token: str, db: AsyncSession, *, burn: bool) -> 
         await db.commit()
 
     return payload
+
+
+async def burn_report_token(payload: dict[str, Any], db: AsyncSession) -> None:
+    """Spend a one-time QR token AFTER the report has been produced.
+
+    A conditional UPDATE, so two simultaneous scans can't both succeed.
+    Burning before rendering used to lose the token whenever the PDF step
+    failed (404, then 410 on every retry).
+    """
+    if not ONE_TIME_SCAN:
+        return
+    result = await db.execute(
+        update(QRToken)
+        .where(QRToken.id == payload.get("token_id"), QRToken.is_active.is_(True))
+        .values(is_active=False, scan_count=QRToken.scan_count + 1)
+    )
+    await db.commit()
+    if result.rowcount != 1:
+        raise HTTPException(status_code=410, detail="QR code already used. Request a new one.")
 
 
 def generate_qr_image(token: str, base_url: str) -> bytes:
@@ -198,31 +239,21 @@ async def get_report_pdf_bytes(report_id: str, db: AsyncSession) -> bytes:
 
 
 async def get_report_payload(report_id: str, db: AsyncSession) -> dict[str, Any]:
+    """The data behind a QR preview/download.
+
+    Report jobs (S1, section 5.1): only a confirmed, completed, signed-off result from the database
+    (``gate.require_shareable``); every other case is the same generic 403 NOT_AVAILABLE, and Celery is never
+    read. Image jobs keep their Celery result."""
+    report, job = await resolve_report_job(report_id, db)
+    if is_report_result(report, job):
+        if job is None:
+            raise GateRefusal("NOT_AVAILABLE", status_code=403)
+        return _coerce_report_data(await require_shareable(db, job.id))
+
     celery_result = AsyncResult(report_id, app=celery_app)
     if celery_result.ready() and not celery_result.failed() and isinstance(celery_result.result, dict):
         return _coerce_report_data(celery_result.result)
-
-    report = await find_report(report_id, db)
-    if not report:
-        raise HTTPException(status_code=404, detail="Report not found")
-
-    raw = {
-        "report_id": str(report.id),
-        "report_type": report.report_type,
-        "patient_id": str(report.patient_id) if report.patient_id else "Anonymous",
-        "risk_score": report.risk_score,
-        "risk_label": (report.analysis_result or {}).get("risk_label", "unknown"),
-        "confidence_score": report.confidence_score or report.confidence or report.risk_score or 0,
-        "lab_values": (report.parsed_data or {}).get("lab_values", []),
-        "anomalies": report.anomalies or [],
-        "shap_values": report.shap_values or {},
-        "risk_factors": report.risk_factors or [],
-        "explanation": report.explanation or "",
-        "sources": report.source_citations or report.retrieved_sources or [],
-        "uncertainty_flag": report.uncertainty_flag,
-        "completed_at": (report.completed_at or report.created_at).isoformat() if report.completed_at or report.created_at else "",
-    }
-    return _coerce_report_data(raw)
+    raise HTTPException(status_code=404, detail="Report not found")
 
 
 def _coerce_report_data(data: dict[str, Any]) -> dict[str, Any]:
@@ -267,6 +298,12 @@ def _normalize_lab_values(lab_values: Any) -> list[dict[str, Any]]:
             "unit": item.get("unit", ""),
             "reference": item.get("reference") or item.get("reference_range") or item.get("ref") or "-",
             "flag": item.get("flag") or item.get("severity") or ("ABNORMAL" if item.get("abnormal") else "NORMAL"),
+            # provenance and review state pass through (plans/P2.md 8.6, FR-7.2); never source_text or bbox (S10)
+            "source_page": item.get("source_page"),
+            "confidence": item.get("confidence"),
+            "review_status": item.get("review_status"),
+            "origin": item.get("origin"),
+            "row_index": item.get("row_index"),
         })
     return rows
 

@@ -10,7 +10,7 @@ from celery.result import AsyncResult
 from datetime import datetime
 
 from app.core.auth import get_current_user
-from app.core.ownership import record_job_ownership, require_job_owner
+from app.core.ownership import record_job_ownership, require_job_owner_for
 from app.db.session import get_db
 from app.models.async_job import AsyncJobRecord
 from app.schemas.claim import ClaimRequest, ClaimAsyncResponse, ClaimResult
@@ -57,7 +57,7 @@ async def submit_claim(
 
 
 @router.get("/claim/{task_id}")
-async def get_claim_combined(task_id: str, _owner: AsyncJobRecord = Depends(require_job_owner)):
+async def get_claim_combined(task_id: str, _owner: AsyncJobRecord = Depends(require_job_owner_for("claim"))):
     """Combined status and result endpoint for the frontend."""
     result = AsyncResult(task_id, app=celery_app)
     state = result.state
@@ -74,7 +74,7 @@ async def get_claim_combined(task_id: str, _owner: AsyncJobRecord = Depends(requ
 
 
 @router.get("/claim/status/{task_id}", response_model=JobStatus)
-async def get_claim_status(task_id: str, _owner: AsyncJobRecord = Depends(require_job_owner)):
+async def get_claim_status(task_id: str, _owner: AsyncJobRecord = Depends(require_job_owner_for("claim"))):
     """Poll claim verification job status."""
     request_id = str(uuid.uuid4())
     result = AsyncResult(task_id, app=celery_app)
@@ -110,7 +110,7 @@ async def get_claim_status(task_id: str, _owner: AsyncJobRecord = Depends(requir
 
 
 @router.get("/claim/result/{task_id}")
-async def get_claim_result(task_id: str, _owner: AsyncJobRecord = Depends(require_job_owner)):
+async def get_claim_result(task_id: str, _owner: AsyncJobRecord = Depends(require_job_owner_for("claim"))):
     """Retrieve completed claim verification result."""
     result = AsyncResult(task_id, app=celery_app)
     
