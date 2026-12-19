@@ -5,6 +5,13 @@ time, page number, accreditation, address, contact, signature, demographic label
 It answers only with POSITIVE evidence of the kind and never for a line that carries a registry analyte name or
 synonym: a missed footer is one more line for the clinician to look at, a result misread as a footer would be an
 omission. Administrative lines are neither rows nor unread lines and end a table's scope.
+
+Strong evidence (a phone label with a phone-length number, a toll-free number, a turnaround phrase, "Page x of y",
+an accreditation, e-mail or URL, a signature or demographic label, an index line) decides on the whole line. Weak
+evidence (a street word with a house number, a city with a PIN or ZIP, "City, ST 12345") is only ever judged on ONE
+printed cell and never inside an active table: "Total Count   55000" (a test the registry does not know, then its
+value) is a result line, not a city and its PIN (P3 T08 I1-H3). Rules are generic print structure and vocabulary;
+no lab, street, city or number of any corpus is written here.
 """
 from __future__ import annotations
 
@@ -18,7 +25,9 @@ _DIGITS = re.compile(r"\d")
 _PHONE_LABEL = re.compile(
     r"(?i)\b(?:tel(?:ephone)?|phone|ph|mobile|mob|cell|fax|helpline|contact|call(?:\s+us)?)\b\.?\s*(?:no\.?|number|#)?"
     r"\s*[:.\-]?\s*(?P<num>\+?\(?\d[\d\s()\-]{5,})(?!\.\d)")
-_TOLLFREE = re.compile(r"(?i)toll[\s-]*free|\b1[\s-]?800[\s-]?\d{2,}")
+# a toll-free NUMBER is 1800/1-800 and at least six more digits ("1800-000-0150", "1-800-555-0123"); "180000" is a
+# platelet count
+_TOLLFREE = re.compile(r"(?i)toll[\s-]*free|\b1[\s-]?800(?:[\s-]?\d){6,}")
 _TAT = re.compile(r"(?i)\bturn[\s-]*around\b|\bTAT\b|\breports?\s+(?:within|in|ready|available|will)\b|\bworking\s+days?\b"
                   r"|\bready\s+(?:in|within)\b")
 _PAGE = re.compile(r"(?i)^\s*(?:page|pg)\.?\s*\d+\s*(?:of|/)\s*\d+\s*$|^\s*\d+\s*/\s*\d+\s*$|^\s*-+\s*page\s*\d+\s*-+\s*$")
@@ -48,6 +57,9 @@ _DEMOGRAPHIC = re.compile(
     r"visit\s*(?:id|no|date)|bill\s*(?:no|date)|invoice\s*(?:no|date)|report\s*(?:id|no|date|status)|"
     r"order\s*(?:id|no|date))\b\s*[:/\-]")
 _INDEX = re.compile(r"(?i)^\s*(?:s\s*/\s*co|cut[\s-]*off\s*index|coi)\b")
+# qualitative result words (clinical vocabulary, the tokenizer's NEGATIVE/POSITIVE classes)
+_RESULT_WORD = re.compile(r"(?i)\b(?:non[\s-]?reactive|reactive|positive|negative|not\s+detected|detected|present|absent|"
+                          r"nil|trace)\b")
 _UNITISH = re.compile(r"(?i)\b(?:mg|g|ng|pg|ug|µg|iu|u|mmol|mol|meq|mm|ml|dl|l|fl|%|cells?|hpf|lpf|cumm|mmhg)\s*/")
 
 
@@ -72,12 +84,20 @@ def _has_analyte(text: str, ignore: tuple[str, ...] = ()) -> bool:
     return False
 
 
-def classify_admin_line(text: str, *, region: str = "body") -> Optional[str]:
+_CELL_BREAK = re.compile(r"\S\s{3,}\S")
+
+
+def classify_admin_line(text: str, *, region: str = "body", in_table: bool = False) -> Optional[str]:
     """The kind of administrative line ``text`` is, or None. ``region`` is "top", "body" or "bottom" (where on
-    the page the line sits); a bare "1/2" counts as a page number only at the top or bottom."""
+    the page the line sits); a bare "1/2" counts as a page number only at the top or bottom. ``in_table``: the line
+    is printed inside an active table, where a name and a number are a result, so the weak address rules are off.
+    A line whose cells are separated by column breaks (three or more spaces) is judged by the weak rules cell by
+    cell (``classify_admin_cells``)."""
     t = " ".join((text or "").split())
     if not t:
         return None
+    one_cell = not _CELL_BREAK.search((text or "").strip())
+    weak = one_cell and not in_table
     # page numbers carry no analyte by construction
     if _PAGE.match(t) and (region != "body" or re.search(r"(?i)page|pg", t)):
         return "page"
@@ -89,9 +109,9 @@ def classify_admin_line(text: str, *, region: str = "body") -> Optional[str]:
         # "Ph" is also pH: only a long number after the label makes it a telephone number
         if not _has_analyte(t, ignore=("ph", "tel", "call", "contact", "mobile", "cell", "phone", "fax")):
             return "tollfree" if _TOLLFREE.search(t) else "phone"
-    if _STATE_ZIP.search(t):
-        return "address"                       # "Springfield, CA 69261": a state code is not calcium
-    # a state code and ZIP inside a longer line ("..., Riverton, CA 56186 | info@lab.example.org") is not calcium either
+    if weak and _STATE_ZIP.search(t):
+        return "address"                       # "Fairtown, CA 90000": a state code is not calcium
+    # a state code and ZIP inside a longer line ("..., Fairtown, CA 90000 | info@lab.example.org") is not calcium either
     if _has_analyte(_STATE_ZIP_ANY.sub(" ", t)):
         return None
     if _TOLLFREE.search(t):
@@ -108,28 +128,42 @@ def classify_admin_line(text: str, *, region: str = "body") -> Optional[str]:
         return "signature"
     if _PIN_LABEL.search(t):
         return "address"
+    if not one_cell:
+        # a line of cells: the address rules are judged cell by cell (never "a name cell and a number cell")
+        return None if in_table else classify_admin_cells(_CELL_SPLIT.split(text.strip()), region=region)
     if not _UNITISH.search(t):
-        has_num = bool(re.search(r"\d", t))
-        if _ADDRESS_WORDS.search(t) and has_num and (_PIN_END.search(t) or re.match(r"^\s*\d{1,4}\b", t)):
+        street = bool(_ADDRESS_WORDS.search(t)) and bool(re.search(r"\d", t))
+        # a street word with a house number AND a city PIN / ZIP or "City, ST 12345": an address, inside a table too
+        # (a lab-code footnote "01 = Main Laboratory, 12 Example Street, Fairtown, CA 90000")
+        if street and (_PIN_END.search(t) or _STATE_ZIP.search(t)):
             return "address"
-        # a city line: words then a 5-6 digit PIN, nothing else
-        if _PIN_END.search(t) and re.fullmatch(r"[A-Za-z .,'&-]+[\s,]+\d{5,6}", t):
-            return "address"
-        if _US_CITY.match(t):
-            return "address"
+        if weak:
+            if street and re.match(r"^\s*\d{1,4}\b", t):
+                return "address"
+            # a city line: words then a 5-6 digit PIN, nothing else (never inside a table: "Total Count 55000")
+            if _PIN_END.search(t) and re.fullmatch(r"[A-Za-z .,'&-]+[\s,]+\d{5,6}", t):
+                return "address"
+            if _US_CITY.match(t):
+                return "address"
     return None
 
 
-def classify_admin_cells(cells: list[str], *, region: str = "body") -> Optional[str]:
+_CELL_SPLIT = re.compile(r"\s{3,}")
+
+
+def classify_admin_cells(cells: list[str], *, region: str = "body", in_table: bool = False) -> Optional[str]:
     """A printed line made of cells (a letterhead and a patient label side by side): it is administrative when at
     least one cell is and every other cell is administrative too or carries no digit and no analyte name."""
+    cells = [c for c in cells if c and c.strip()]
     if len(cells) < 2:
         return None
-    kinds = [classify_admin_line(c, region=region) for c in cells]
+    kinds = [classify_admin_line(" ".join(c.split()), region=region, in_table=in_table) for c in cells]
     first = next((k for k in kinds if k), None)
     if first is None:
         return None
     for c, k in zip(cells, kinds):
-        if k is None and (re.search(r"\d", c) or _has_analyte(c)):
+        # a cell with a digit, an analyte name or a qualitative result word ("HBsAg | Reactive | S/Co 28.4": the index
+        # sits beside the result) keeps the line a result line (T08)
+        if k is None and (re.search(r"\d", c) or _has_analyte(c) or _RESULT_WORD.search(c)):
             return None
     return first

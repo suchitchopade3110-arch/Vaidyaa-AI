@@ -65,6 +65,16 @@ METHOD_WORDS = {
     "calorimetric", "gel", "card", "rapid", "chromatography", "polarography", "mass", "spectrometry", "ms", "lc",
 }
 _METHOD_PREFIX = re.compile(r"^\s*(?:method|methodology|technology|technique|principle)\b\s*[:\-]?", re.I)
+# identity-changing qualifiers (plans/P3.md 4.6.3): printed on their own line under a name they change the analyte
+# ("Bilirubin" / "Direct", "Calcium" / "Ionized"), so such a line joins the name and is never dropped as a method
+QUALIFIER_WORDS = {
+    "hs", "high", "sensitivity", "sensitive", "ultrasensitive", "direct", "indirect", "total", "free", "conjugated",
+    "unconjugated", "fasting", "random", "pp", "postprandial", "post", "prandial", "ionized", "ionised", "absolute",
+    "urine", "urinary", "csf", "spot", "serum", "plasma",
+}
+_QUALIFIER_FILLER = {"hr", "hrs", "hour", "hours", "h"}
+# a METHOD-role column whose title names the specimen ("Specimen", "Sample Type"): its cell is S5 evidence, not a method
+_SPECIMEN_TITLE = re.compile(r"(?i)\b(?:specimen|sample)\b")
 
 _BRACKET = re.compile(r"[\(\[]([^\)\]]*)[\)\]]")
 _DATE_TOK = re.compile(r"^(\d{1,4})[/.-](\d{1,2})[/.-](\d{2,4})$")
@@ -119,7 +129,8 @@ class RowFacts:
     continuations: list[str] = field(default_factory=list)   # method | range_option | range_text | name
     visual_lines: int = 1
     panel: int = 0
-    cells: dict = field(default_factory=dict)   # role texts of the row: name, value, unit, range, flag, hint
+    # role texts of the row: name, value, values (every value cell, column order), unit, range, flag, specimen, other
+    cells: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -130,6 +141,8 @@ class Item:
     facts: Optional[RowFacts] = None
     header: Optional[TableHeader] = None
     key: tuple = (0, 0, 0)
+    in_table: bool = False                 # a "line" printed inside an active table (P3 T08: no weak admin rule)
+    value_orphan: bool = False             # ... with a value under a value column but no row: never dropped silently
 
 
 # ── small helpers ────────────────────────────────────────────────────────────
@@ -286,8 +299,16 @@ def assign_cells(cells: Sequence[Cell], columns: Sequence[HeaderColumn], h: floa
     doubt = False
     work = list(cells)
     guard = 0
-    while work and guard < 60:
+    cap = 4 * len(cells) + 20                  # splits only ever shorten cells, so this is never reached on real lines
+    while work:
         guard += 1
+        if guard > cap:
+            # never silently ignore the rest of a line (T08 I1-L3): it is assigned, and the row is a column doubt
+            doubt = True
+            for cell in work:
+                j = max([k for k, col in enumerate(columns) if cell.x0 >= col.x0 - 0.5 * h] or [0])
+                out.setdefault(j, []).append(cell)
+            break
         cell = work.pop(0)
         split = _split_numeric_cell(cell, columns, h)
         if split is not None:
@@ -393,6 +414,22 @@ def _method_only(text: str) -> bool:
     return bool(words) and all(w in METHOD_WORDS for w in words) and not re.search(r"\d", re.sub(r"\([^)]*\)", "", t))
 
 
+def _qualifier_only(text: str) -> bool:
+    """A name-column line made only of identity-changing qualifiers ("Direct", "(Ionized)", "(PP, 2 Hrs)", "High
+    Sensitivity"): it continues the name above (it is never a method, never dropped)."""
+    t = text.strip()
+    # the only digits allowed are a post-prandial interval ("2 Hrs", "2-hour")
+    if not t or re.search(r"\d", re.sub(r"(?i)\d+\s*-?\s*(?:hrs?|hours?)\b", " ", t)):
+        return False
+    words = [w.lower() for w in re.findall(r"[A-Za-z]+", t)]
+    real = [w for w in words if w not in _QUALIFIER_FILLER]
+    if not real:
+        return False
+    if "high" in real and not ({"sensitivity", "sensitive"} & set(real)):
+        return False
+    return all(w in QUALIFIER_WORDS or w == "high" for w in real)
+
+
 @dataclass
 class _Pending:
     anchor: Line
@@ -446,6 +483,7 @@ def plan(texts: Sequence[str], lines: Sequence[Optional[Line]]) -> list[Item]:
     carry: Optional[TableHeader] = None
     pending: dict[int, _Pending] = {}
     cur_page: Optional[int] = None
+    hdr_end: Optional[tuple[int, float]] = None       # (last line id, bottom y) of the most recent header
     n = len(texts)
 
     def flush(panel: Optional[int] = None) -> None:
@@ -461,31 +499,39 @@ def plan(texts: Sequence[str], lines: Sequence[Optional[Line]]) -> list[Item]:
         chosen_txt = "" if pd.how == "unresolved" or pd.chosen is None else pd.value_cells.get(pd.chosen, "")
         facts.cells = {
             "name": " ".join([pd.name] + pd.name_extra).strip(), "value": chosen_txt,
+            "values": [pd.value_cells[j] for j in sorted(pd.value_cells)],
             "unit": (lambda u: "sec" if u.lower() == "s" else u)(" ".join(pd.other.get(UNIT, [])).strip()) or (pd.unit_hint or ""),
             "range": " ".join([*pd.other.get(RANGE, []), *pd.range_extra]).strip(),
-            "flag": " ".join(pd.other.get(FLAG, [])).strip()}
+            "flag": " ".join(pd.other.get(FLAG, [])).strip(),
+            "specimen": " ".join(pd.other.get("SPECIMEN", [])).strip(),
+            "other": " ".join(pd.other.get(OTHER, [])).strip()}
         if pd.unread:
             emit("unread", pd.raw or pd.name, tuple(pd.ids), pd.anchor.id, pd.panel, facts=facts)
             return
         name = " ".join([pd.name] + pd.name_extra).strip()
         parts = [name]
         if pd.how == "unresolved":
-            parts += [pd.value_cells[j] for j in sorted(pd.value_cells)]
-        elif pd.chosen is not None:
-            parts.append(pd.value_cells.get(pd.chosen, ""))
+            value_txt = " ".join(pd.value_cells[j] for j in sorted(pd.value_cells))
+            if pd.chosen is not None:
+                value_txt = pd.value_cells.get(pd.chosen, "")    # the only value cell of an unclear column order
+        else:
+            value_txt = pd.value_cells.get(pd.chosen, "") if pd.chosen is not None else ""
+        parts.append(value_txt)
         parts += pd.other.get(FLAG, [])
         unit_txt = " ".join(pd.other.get(UNIT, [])).strip()
         if unit_txt.lower() == "s":
             unit_txt = "sec"                    # a bare "s" in a unit column is seconds (PT, aPTT)
         if unit_txt:
             parts.append(unit_txt)
-        elif pd.unit_hint and not re.search(r"[A-Za-z%µμ/]", " ".join(parts[1:]).replace("e", "")):
+        # the header unit applies unless the value cell itself prints one (a flag cell "H" is not a unit, T08 I1-M3)
+        elif pd.unit_hint and not re.search(r"[A-Za-z%µμ/]", value_txt.replace("e", "")):
             parts.append(pd.unit_hint)
             facts.unit_source = "header"
         elif not unit_txt:
-            facts.unit_source = "none" if not re.search(r"[A-Za-z%µμ]", " ".join(parts[1:])) else "printed"
+            facts.unit_source = "none" if not re.search(r"[A-Za-z%µμ]", value_txt) else "printed"
         parts += [" ".join([*pd.other.get(RANGE, []), *pd.range_extra]).strip()]
-        parts += pd.other.get(OTHER, [])
+        # OTHER cells (Remarks, Comment, Interpretation) never enter the logical line: prose there would make the
+        # whole row prose and drop the result silently (T08 I1-H1); they are kept in the facts
         emit("row", "   ".join(p for p in parts if p), tuple(pd.ids), pd.anchor.id, pd.panel, facts=facts)
 
     i = 0
@@ -519,11 +565,28 @@ def plan(texts: Sequence[str], lines: Sequence[Optional[Line]]) -> list[Item]:
             active, carry = hdr, None
             ids = (i, i + 1) if merged_next else (i,)
             emit("header", text, ids, i, header=hdr)
+            hdr_end = (i + 1 if merged_next else i, line.y1 if not merged_next else lines[i + 1].y1)
             i += 2 if merged_next else 1
+            continue
+        if (active is not None and hdr_end is not None and hdr_end[0] == i - 1 and line.y0 - hdr_end[1] <= 0.8 * h
+                and _names_no_result_column(line)):
+            emit("header", text, (i,), i)           # the second printed line of the header above ("Name   Interval")
+            hdr_end = (i, line.y1)
+            i += 1
+            continue
+        if _names_no_result_column(line):
+            # a header of its own that prints no result column ("Test | Unit | Reference"): the rows under it are
+            # unlabelled, so no earlier table's Current/date columns may be revived for them (T08 I1-H6)
+            flush()
+            active, carry = None, None
+            emit("header", text, (i,), i)
+            i += 1
             continue
 
         # ---- administrative lines (phone, footer, address ...) are not results and end the table's scope --------
-        admin = classify_admin_cells([c.text for c in line.cells]) or classify_admin_line(text)
+        intab = active is not None
+        admin = (classify_admin_cells([c.text for c in line.cells], in_table=intab)
+                 or classify_admin_line(text, in_table=intab))
         if admin is not None:
             flush()
             carry = active or carry
@@ -552,18 +615,40 @@ def plan(texts: Sequence[str], lines: Sequence[Optional[Line]]) -> list[Item]:
         # ---- inside a table ------------------------------------------------------------------------
         streams = _split_panels(line, active)
         consumed = False
+        left: list[tuple[int, list[Cell], bool]] = []          # panels this line did not consume
         for p, (cols, cells) in enumerate(streams):
             if not cells:
                 continue
-            handled = _process_stream(line, text, i, p, cols, cells, active, pending, h, len(streams) > 1, flush, emit)
+            handled, valued = _process_stream(line, text, i, p, cols, cells, active, pending, h, len(streams) > 1,
+                                              flush, emit)
             consumed = consumed or handled
+            if not handled:
+                left.append((p, cells, valued))
         if not consumed:
             flush()
-            emit("line", text, (i,), i)
+            emit("line", text, (i,), i, in_table=True, value_orphan=any(v for _p, _c, v in left))
+        else:
+            # a panel the line did not consume is read on its own; it is never discarded (T08 I1-H5)
+            for p, cells, valued in left:
+                flush(p)
+                emit("line", "   ".join(c.text for c in cells), (i,), i, p, in_table=True, value_orphan=valued)
         i += 1
     flush()
     items.sort(key=lambda it: it.key)
     return items
+
+
+def _names_no_result_column(line: Line) -> bool:
+    """A printed header line without a result column: two or more cells, every one a header word (a NAME among
+    them), no digit, and no RESULT / CUR / PREV / DATE role."""
+    if len(line.cells) < 2 or any(_VALUEISH.search(c.text) for c in line.cells):
+        return False
+    roles = [_cell_role(c.text)[0] for c in line.cells]
+    if None in roles or NAME not in roles:
+        return False
+    # any result word in any cell names a result column, even when OCR glued it to another ("Result Unit")
+    words = [w for c in line.cells for w in _split_words(_BRACKET.sub(" ", c.text))]
+    return not any(_word_role(w)[0] in VALUE_ROLES for w in words)
 
 
 def _any_value_cell(line: Line) -> bool:
@@ -583,8 +668,10 @@ def _split_panels(line: Line, header: TableHeader) -> list[tuple[list[HeaderColu
 
 def _process_stream(line: Line, text: str, i: int, panel: int, cols: list[HeaderColumn], cells: list[Cell],
                     header: TableHeader, pending: dict[int, _Pending], h: float, multi: bool,
-                    flush: Any, emit: Any) -> bool:
-    """One panel's share of one printed line. True when the line was consumed (anchor or continuation)."""
+                    flush: Any, emit: Any) -> tuple[bool, bool]:
+    """One panel's share of one printed line: (consumed, value cell). ``consumed`` when the share was an anchor or a
+    continuation; ``value cell`` when it held a value-like cell under a value column (so if nothing reads it, it is
+    an unread line, never dropped)."""
     by_col, doubt = assign_cells(cells, cols, h)
     roles = {j: cols[j].role for j in by_col}
     name_cells = [c for j, cs in by_col.items() if roles[j] == NAME for c in cs]
@@ -601,12 +688,15 @@ def _process_stream(line: Line, text: str, i: int, panel: int, cols: list[Header
             r = roles[j]
             if r in (UNIT, RANGE, FLAG, OTHER):
                 other.setdefault(r, []).append(_join(cs))
+            elif r == METHOD and _SPECIMEN_TITLE.search(cols[j].title):
+                other.setdefault("SPECIMEN", []).append(_join(cs))     # S5 evidence (T08 I1-M2), not a method
         pd = _Pending(anchor=line, name=name_txt, value_cells=value_cols_present, chosen=chosen, how=how, other=other,
                       header=header, doubt=doubt, ids=[i], panel=panel,
                       unit_hint=next((c.unit_hint for c in cols if c.unit_hint), None),
                       has_unit_cell=UNIT in roles.values(), raw=text)
         if how == "unresolved" and len(value_cols_present) <= 1:
-            pd.how = "single"
+            # one value cell but the column order is not clear: it may be an older column's value (plan 4.2 rule 6),
+            # so the value is read but the choice stays "unresolved" (NR-MULTI, T08 I1-M1)
             pd.chosen = next(iter(value_cols_present), None)
         elif chosen is not None and chosen not in value_cols_present:
             if any(len(re.findall(r"[+-]?\d[\d,.]*\d|\d", t)) >= 2 for t in value_cols_present.values()):
@@ -618,7 +708,7 @@ def _process_stream(line: Line, text: str, i: int, panel: int, cols: list[Header
         if pd.how in ("single", "header") and sum(1 for c in cols if c.role in VALUE_ROLES) == 1:
             pd.how = "single"
         pending[panel] = pd
-        return True
+        return True, True
 
     # continuation of the anchor above (same panel, close below, no value cell)
     pd = pending.get(panel)
@@ -631,8 +721,10 @@ def _process_stream(line: Line, text: str, i: int, panel: int, cols: list[Header
                 pd.anchor = Line(pd.anchor.id, pd.anchor.page, pd.anchor.cells, pd.anchor.y0, line.y1, pd.anchor.h)
                 if "range_option" in kinds or "range_text" in kinds:
                     pd.range_extra.append(" ".join(_join(cs) for j, cs in by_col.items() if roles[j] == RANGE))
-                return True
-    return False
+                if "name" in kinds:
+                    pd.name_extra.append(" ".join(_join(cs) for j, cs in by_col.items() if roles[j] == NAME))
+                return True, False
+    return False, bool(value_like)
 
 
 def _continuation_kind(by_col: dict[int, list[Cell]], roles: dict[int, str], pd: _Pending) -> Optional[list[str]]:
@@ -646,9 +738,12 @@ def _continuation_kind(by_col: dict[int, list[Cell]], roles: dict[int, str], pd:
     method_txt = " ".join(_join(cs) for j, cs in by_col.items() if roles[j] == METHOD)
     kinds: list[str] = []
     if name_txt:
-        if not _method_only(name_txt):
+        if _qualifier_only(name_txt):
+            kinds.append("name")           # "Direct" under "Bilirubin": part of the name (NR-REASSEMBLED keeps firing)
+        elif _method_only(name_txt):
+            kinds.append("method")
+        else:
             return None
-        kinds.append("method")
     if method_txt:
         kinds.append("method")
     if range_txt:

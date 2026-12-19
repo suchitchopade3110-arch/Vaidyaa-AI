@@ -1,5 +1,6 @@
 """Administrative-line classifier, interpretive vocabulary and invented-row rule (plans/P3.md section 4.4,
-FR-2.7, FR-2.11; tests AD-01..12). Every line is fictional; the expectations are what a lab report's furniture is."""
+FR-2.7, FR-2.11; tests AD-01..12). Every line is fictional and none is copied from the eval corpus (P3 T08
+I1-L2); the expectations are what a lab report's furniture is."""
 from __future__ import annotations
 
 import pytest
@@ -17,9 +18,9 @@ from app.services.lab_engine.tokenizer import parse_lab_text_traced
     ("Page 1 of 3", "page"),
     ("Accreditation Cert. No. FA-1234", "accreditation"),
     ("12 Example Road, Fictional Town 560001", "address"),
-    ("50 Banyan Path, Hyderabad 262141", "address"),
-    ("64 Kingfisher Way, Lincoln FJ1 7QX", "address"),
-    ("2328 Foxglove Court, Springfield, CA 69261", "address"),         # "CA" here is a state, not calcium
+    ("50 Orchard Crescent, Exampleton 600001", "address"),
+    ("64 Mill Mews, Exampleford EX1 2AB", "address"),
+    ("2328 Maple Grove, Fairtown, CA 90000", "address"),               # "CA" here is a state, not calcium
     ("info@lab.example.org", "contact"),
     ("www.lab.example.org", "contact"),
     ("Verified by Dr. A. Example, Consultant Pathologist", "signature"),
@@ -44,8 +45,8 @@ def test_ad_02_a_result_line_is_never_administrative(text):
 
 
 def test_ad_03_a_line_of_cells_is_administrative_only_when_every_digit_cell_is():
-    assert classify_admin_cells(["TL", "81 Banyan Path, Hyderabad 254205", "Age / Sex: 40 Years / Male"]) == "address"
-    assert classify_admin_cells(["Windermere Diagnostics", "Patient Name: Rohan Example"]) == "demographic"
+    assert classify_admin_cells(["EX", "81 Orchard Crescent, Exampleton 600002", "Age / Sex: 40 Years / Male"]) == "address"
+    assert classify_admin_cells(["Example Diagnostics", "Patient Name: Rohan Example"]) == "demographic"
     # a real result next to a footer cell keeps the line a result line
     assert classify_admin_cells(["Page 1 of 2", "Sodium 139 mmol/L"]) is None
 

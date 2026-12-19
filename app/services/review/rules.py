@@ -186,8 +186,13 @@ def review_verdict(r: ScoredRow, ctx: Optional[RowContext] = None) -> ReviewVerd
 
     if p.candidates or p.ambiguity or r.value_type == "ambiguous":
         n = len(p.candidates or [])
-        found["NR-MULTI"] = (f"Two values on this line ({n} candidates)" if n == 2
-                             else "Several numbers on this line — which is the result?")
+        if n == 2:
+            found["NR-MULTI"] = f"Two values on this line ({n} candidates)"
+        elif n == 0 and p.ambiguity and p.value is not None:
+            # a value read from a result column the table header did not identify for certain (FR-2.10, P3 T08)
+            found["NR-MULTI"] = "Result column unclear — check this is the current value"
+        else:
+            found["NR-MULTI"] = "Several numbers on this line — which is the result?"
 
     if numeric:
         unit_blank = not (p.unit or "").strip()

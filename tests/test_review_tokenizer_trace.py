@@ -116,18 +116,34 @@ def test_tk01_traced_equals_pre_p2_on_fixtures():
         assert reassemble_cells(lines) == _old_reassemble_cells(lines), name
 
 
+# P3 T08 (reviews/P3-zoro.md I1-M5): the oracle reads the FULL text (no product classifier in the expectation). Rows
+# must be identical. The unread lines are the oracle's minus the footer lines a reader of the page sees are footers
+# (FR-2.11: a telephone / toll-free / turnaround line, a street address, a city with its PIN), listed here by hand;
+# the remaining unread lines are the second "F:" range lines of the plain-text path and a row with a lab-code cell.
+GOLDEN_UNREAD = {
+    "D043.native.pdf": ["F: 3.80 to 4.80", "F: 0 to 20", "F: 2.6 to 6.0"],
+    "D071.native.pdf": ["F: 0.50 to 1.10"],
+    "D203.native.pdf": ["RBC Count   4.85   Male: 4.50-5.50   million/µL   01"],
+}
+GOLDEN_FOOTERS = {
+    "D043.native.pdf": ["BC   Toll Free: 1800-000-0607",
+                        "Tel: +91 00000 09101   Toll Free: 1800-000-0607   Reports within 24 hours"],
+    "D071.native.pdf": ["Lucknow 460330"],
+    "D203.native.pdf": ["1827 Elmgrove Avenue, Lakeside, IL 68999"],
+}
+
+
 def test_tk01_traced_equals_pre_p2_on_golden_samples(golden_texts):
     assert len(golden_texts) == 3
-    from app.services.lab_engine.admin_lines import classify_admin_line
-
     for name, text in golden_texts.items():
-        # P3 (FR-2.11): administrative lines (phone, address, footer ...) are neither rows nor unread lines, so the
-        # pre-P2 reader is run on the text without them; everything else must read identically
-        body = "\n".join(ln for ln in text.splitlines() if not classify_admin_line(ln.strip()))
-        old_rows, old_unread = _old_parse_lab_text_ex(body)
+        old_rows, _old_unread = _old_parse_lab_text_ex(text)
         traced = parse_lab_text_traced(text)
-        assert [t.row for t in traced.rows] == old_rows and traced.unread_count == old_unread, name
+        assert [t.row for t in traced.rows] == old_rows, name
         assert old_rows, name
+        assert [u.text for u in traced.unread] == GOLDEN_UNREAD[name], name
+        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+        old_unread_lines = {ln for ln in lines if _old_parse_lab_text_ex(ln)[1]}
+        assert old_unread_lines - set(GOLDEN_UNREAD[name]) == set(GOLDEN_FOOTERS[name]), name
 
 
 def test_tk01_every_row_id_points_at_a_physical_line(golden_texts):

@@ -288,10 +288,26 @@ def _strip_serial(tokens: List[str]) -> List[str]:
 
 
 # interpretive phrases that carry numbers but are not results (P3 FR-2.7): "Not calculated (TG > 400 mg/dL)",
-# "Unable to calculate", "Diagnosing Diabetes >= 6.5 %", "cut-off index", "Reference: ADA"
+# "Unable to calculate", "Diagnosing Diabetes >= 6.5 %", "Reference: ADA". They count only in the LEAD of a line
+# (before its first value): "Glucose 250 mg/dL 70-100 Interpretation: ..." is still a result (T08 I1-H2).
 _PROSE_PHRASE = re.compile(
     r"(?i)\b(?:not|unable\s+to|cannot|can't|unable)\s+(?:be\s+)?calculat|\bdiagnos(?:ing|tic\s+criteria)\b"
-    r"|\bcut[\s-]*off\s+index\b|\bs\s*/\s*co\b|\breference\s*:\s*ada\b|\binterpretation\s*:")
+    r"|\breference\s*:\s*ada\b|\binterpretation\s*:")
+# an index line STARTS with its index word ("S/Co 28.4", "Cut-off index 0.9", "COI 12.1"); "Anti HCV 12.5 S/Co" is a
+# result whose unit is S/Co and "HBsAg Reactive S/Co 28.4" a qualitative result with its index
+_INDEX_START = re.compile(r"(?i)^\s*(?:s\s*/\s*co|cut[\s-]*off\s+index|coi)\b")
+_VALUE_START = re.compile(r"^[<>=\u2264\u2265~]*[+-]?\.?\d")
+
+
+def _lead(tokens: List[str]) -> List[str]:
+    """The tokens of a line before its first value: a number (with a qualifier) or a qualitative result word."""
+    end = len(tokens)
+    for i, t in enumerate(tokens):
+        if _VALUE_START.match(t.strip("()[],;:")):
+            end = i
+            break
+    q = _find_qualitative(tokens[:end], 1)
+    return tokens[:q[0]] if q is not None else tokens[:end]
 
 
 def _is_prose(tokens: List[str]) -> bool:
@@ -301,7 +317,7 @@ def _is_prose(tokens: List[str]) -> bool:
         return False
     if words[0] in PROSE_START:
         return True
-    if _PROSE_PHRASE.search(" ".join(tokens)):
+    if _INDEX_START.match(" ".join(tokens)) or _PROSE_PHRASE.search(" ".join(_lead(tokens))):
         return True
     return any(w in PROSE_WORDS for w in words)
 
@@ -1342,6 +1358,71 @@ def _is_ocr_line(layout: object, ids: Tuple[int, ...]) -> bool:
     return page is not None and page.method == "ocr"
 
 
+# a number as printed in a result line: "4.2", ".33.2" (OCR), "27.0-32.0", "0.47mg/dL", "1:160"; never a name with a
+# digit ("HbA1c", "T3", "25-OH Vitamin D")
+_SWEEP_NUMBER = re.compile(r"^[<>=\u2264\u2265~]*[+-]?(?:\d[\d.,]*|\.\d[\d.,]*)(?:[-\u2013:]\d[\d.,]*)?"
+                           r"[A-Za-z\u00b5\u03bc%/^\d]*$")
+
+
+_HEADER_UNIT_WORDS = {"unit", "units", "uom"}      # column-header words the unit parser would accept as "U"
+
+
+def _needs_unread(ln: str, kind: str, layout: object, ids: Tuple[int, ...], value_orphan: bool) -> bool:
+    """Completeness (plans/P3.md 4.4, T08 I1-H4/H5) for a line that gave no row and no unread part.
+
+    It becomes an unread line when it names a registry analyte and carries a number (on an OCR page: any line), or
+    when the table model saw a value under a value column on it; unless it is a category list, prose by its LEAD
+    (the words before its first value: "Note: ...", "Not calculated ..."), a section heading, or a heading/label line
+    (a header or demographic word) that carries no unit and no range. A printed unit or range keeps it in ("MCH
+    .33.2 H 27.0-32.0 pg": pg is picograms, not "page"), and prose AFTER the value never exempts it ("Potassium 6.9
+    mmol/L 3.5 - 5.1 sample is haemolysed")."""
+    if kind == "interp":
+        return False
+    toks = _tokens(normalize_line(ln))
+    lead = _lead(toks)
+    if _is_prose(lead):
+        return False
+    if value_orphan:
+        return True
+    has_number = any(_SWEEP_NUMBER.match(t.strip("()[],;")) for t in toks) or _is_ocr_line(layout, ids)
+    if not has_number or _is_section_heading(ln) or not names_analyte(ln):
+        return False
+    if _word_set(toks) & (HEADER_LIKE | STRONG_DEMOGRAPHIC):
+        carries = (any(is_unit_token(t.strip("()[],;:")) and t.strip("()[],;:").lower() not in _HEADER_UNIT_WORDS
+                       for t in toks)
+                   or _TWO_SIDED.search(" ".join(toks)) is not None)
+        if not carries:
+            # "Thyroid Profile (T3, T4, TSH) 3 tests", "Collected: 12/03/2026", an OCR'd column header naming a test
+            # ("Blood Glucose   Units   Lab"); a printed unit or range makes it a result line again
+            return False
+    return True
+
+
+def _apply_row_facts(rows: List[ParsedRow], facts: object) -> None:
+    """What the table model knows about a row that the logical line cannot say (T08 I1-M1, I1-M2).
+
+    * a value chosen by a fuzzy header, or the only value of a table whose column order is unclear, is not certain:
+      the row carries ``ambiguity`` (NR-MULTI; the value is still scored) and a warning naming every printed value
+      (FR-2.10: warn on every candidate, the current one included);
+    * a Specimen / Sample cell is S5 evidence: it joins the row's section, which specimen inference reads."""
+    choice = getattr(facts, "value_choice", None)
+    cells = getattr(facts, "cells", None) or {}
+    values = [v for v in (cells.get("values") or []) if v]
+    for r in rows:
+        if choice in ("fuzzy", "unresolved") and r.value is not None and not r.candidates and r.ambiguity is None:
+            if choice == "fuzzy":
+                r.ambiguity = "the result column was found from a header read approximately"
+                r.warnings.append(f"{r.name}: values {' and '.join(values)} are printed in this row and the column "
+                                  "headers were read approximately; check which one is the current result")
+            else:
+                r.ambiguity = "the order of the result columns is not clear"
+                r.warnings.append(f"{r.name}: only {' and '.join(values)} is printed and the order of the result "
+                                  "columns is not clear; check that it is the current result")
+        spec = str(cells.get("specimen") or "").strip()
+        if spec:
+            r.section = f"{r.section} {spec}".strip() if r.section else spec
+
+
 def parse_lab_text_traced(text: str, decimal_comma: bool = False, layout: object = None) -> TracedParse:
     """``parse_lab_text_ex`` that also says which physical lines every row, and every unread part, came from.
 
@@ -1351,24 +1432,24 @@ def parse_lab_text_traced(text: str, decimal_comma: bool = False, layout: object
     lines = [ln.strip() for ln in (text or "").splitlines()]
     lines = [ln for ln in lines if ln]
     plan = _table_plan(lines, layout) if layout is not None else None
-    # entries: (kind, logical line, physical line ids, facts)
-    entries: List[Tuple[str, str, Tuple[int, ...], Optional[object]]]
+    # entries: (kind, logical line, physical line ids, facts, printed inside a table, value cell with no row yet)
+    entries: List[Tuple[str, str, Tuple[int, ...], Optional[object], bool, bool]]
     if plan is not None:
-        entries = [(it.kind, it.text, it.ids, it.facts) for it in plan]
+        entries = [(it.kind, it.text, it.ids, it.facts, it.in_table, it.value_orphan) for it in plan]
     else:
         atomic = sum(1 for ln in lines if _is_atomic(ln))
         if lines and atomic / len(lines) >= 0.3:
             logical = reassemble_cells_traced(lines)
         else:
             logical = [(ln, (i,)) for i, ln in enumerate(lines)]
-        entries = [("line", ln, ids, None) for ln, ids in logical]
+        entries = [("line", ln, ids, None, False, False) for ln, ids in logical]
     ctx = _Ctx(decimal_comma=decimal_comma)
     out = TracedParse(lines=lines)
     last: Optional[ParsedRow] = None       # the row a following category list ("Deficient: <20") belongs to
     last_tr: Optional[TracedRow] = None
     i = 0
     while i < len(entries):
-        kind, ln, ids, facts = entries[i]
+        kind, ln, ids, facts, in_table, value_orphan = entries[i]
         if kind in ("header", "page"):
             ctx.roles = None                # a new table or page never inherits another table's column roles
             last = None
@@ -1382,7 +1463,7 @@ def parse_lab_text_traced(text: str, decimal_comma: bool = False, layout: object
             last_tr = None
             i += 1
             continue
-        if kind == "admin" or (kind == "line" and classify_admin_line(ln) is not None):
+        if kind == "admin" or (kind == "line" and classify_admin_line(ln, in_table=in_table) is not None):
             last = None                     # a footer, phone number or address line is neither a row nor unread
             last_tr = None
             i += 1
@@ -1400,6 +1481,8 @@ def parse_lab_text_traced(text: str, decimal_comma: bool = False, layout: object
                 i = j
                 continue
         res = _parse_internal(ln, ctx)
+        if res.rows and facts is not None:
+            _apply_row_facts(res.rows, facts)
         if res.unread:
             out.unread_count += res.unread
             out.unread.append(UnreadLine(ids, ln, res.unread, facts))
@@ -1417,13 +1500,9 @@ def parse_lab_text_traced(text: str, decimal_comma: bool = False, layout: object
             if res.kind != "interp":
                 last = None
                 last_tr = None
-            if (not res.unread and res.kind not in ("interp", "prose")
-                    and (any(_NUMERICISH_RE.match(t.strip("()[],;:%")) for t in _tokens(normalize_line(ln)))
-                         or _is_ocr_line(layout, ids))
-                    and not _is_section_heading(ln) and names_analyte(ln)
-                    and not (_word_set(_tokens(normalize_line(ln))) & (HEADER_LIKE | STRONG_DEMOGRAPHIC))):
-                # completeness (P3 4.4): a line that names an analyte and carries a digit is a row or an unread
-                # line, never silently dropped
+            if not res.unread and _needs_unread(ln, res.kind, layout, ids, value_orphan):
+                # completeness (P3 4.4): a line that names an analyte and carries a digit, or a value printed under a
+                # table's value column, is a row or an unread line, never silently dropped
                 out.unread_count += 1
                 out.unread.append(UnreadLine(ids, ln, 1, None))
             if _is_section_heading(ln):

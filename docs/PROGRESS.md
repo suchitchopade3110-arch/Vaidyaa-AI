@@ -81,8 +81,9 @@ and may need re-fetching (`HF_HUB_OFFLINE=0`, see DECISIONS).
 | Task | State |
 |---|---|
 | T01 scaffolding, T02 eval detail/audit/re-baseline #0, T03 Appendix A xfails | done |
-| T04 visual lines for native and OCR pages | done: dev native E1-equivalent 4214 correct / 301 omissions (done-when >= 4100 / <= 400); M11 native p95 12.4 s |
+| T04 visual lines for native and OCR pages | done: the T04 commit measured 3622 correct / 421 omissions (the wholesale column parser still read some layouts; done-when >= 4100 / <= 400 not met there); the E1 setting (T04 tree without the column parser) 4214 / 301, re-verified by zoro at T08; met by the product at T05 (5382 / 260). M11 (real OCR, T08): native p95 7.2 s |
 | T05 table model | done: dev native 5382 correct (>= 5300), M1 4.28 % |
 | T06 column cross-check | done: dev NR-COLUMN 1.4 % of pairs (<= 2 %) |
 | T07 admin/interpretive/invented-row/completeness | done (safety done-whens met; uncovered omissions 3.5 % vs 0.5 % recorded: G04 forms, G10 titres) |
 | Iteration 1 ratchet | passed and moved forward (see DECISIONS T07) |
+| T08 zoro review of T04-T07 (`reviews/P3-zoro.md` I1) | done: HIGH 6, MED 7, LOW 4; all HIGH/MED and L1-L3 fixed with tests (L4 open); dev native M1 266 -> 216, test ratchet PASS (native M1 82 -> 65, scan 82 -> 76, photo 193 -> 189), ratcheted forward (DECISIONS T08) |
