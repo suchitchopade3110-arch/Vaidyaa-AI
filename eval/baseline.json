@@ -178,11 +178,11 @@
           "value": 1.0
         },
         "M5_pre": {
-          "ci_high": 0.8115975764600853,
-          "ci_low": 0.6142463460107743,
+          "ci_high": 0.8003898317437719,
+          "ci_low": 0.600404448228802,
           "den": 76,
-          "num": 55,
-          "value": 0.7236842105263158
+          "num": 54,
+          "value": 0.7105263157894737
         },
         "P_BOX": {
           "ci_high": 0.9997156241624741,
@@ -192,22 +192,22 @@
           "value": 0.9989631933644375
         },
         "R_NR": {
-          "ci_high": 0.6756719736486849,
-          "ci_low": 0.44788403615274297,
+          "ci_high": 0.8864525167564403,
+          "ci_low": 0.7038706411837159,
           "den": 69,
-          "num": 39,
-          "value": 0.5652173913043478
+          "num": 56,
+          "value": 0.8115942028985508
         },
         "content_rotation": {
           "none": 76
         },
         "field_accuracy": {
           "flag": {
-            "ci_high": 0.9688698191611151,
-            "ci_low": 0.951536762496876,
+            "ci_high": 0.9766689317029341,
+            "ci_low": 0.9613283322351988,
             "den": 1929,
-            "num": 1854,
-            "value": 0.9611197511664075
+            "num": 1871,
+            "value": 0.9699326075686885
           },
           "name": {
             "ci_high": 0.9716381771890111,
@@ -231,11 +231,11 @@
             "value": 0.9948159668221876
           },
           "value": {
-            "ci_high": 0.9936852865888411,
-            "ci_low": 0.9846670719919691,
+            "ci_high": 0.9864893644879263,
+            "ci_low": 0.9742723118127424,
             "den": 1929,
-            "num": 1910,
-            "value": 0.9901503369621566
+            "num": 1893,
+            "value": 0.9813374805598756
           }
         },
         "headline_confusion": {
@@ -291,7 +291,7 @@
           "bad|NR-LEGACY-URINE+NR-NORANGE+NR-QUAL+NR-UNKNOWN-TEST": 7,
           "bad|NR-MARKED+NR-RANGE10+NR-UNKNOWN-TEST": 1,
           "bad|NR-MARKED+NR-UNKNOWN-TEST": 3,
-          "bad|NR-MULTI": 11,
+          "bad|NR-MULTI": 28,
           "bad|NR-NORANGE": 9,
           "bad|NR-NORANGE+NR-REASSEMBLED": 13,
           "bad|NR-NORANGE+NR-REASSEMBLED+NR-UNKNOWN-TEST": 2,
@@ -302,7 +302,6 @@
           "bad|NR-UNIT": 10,
           "bad|NR-UNKNOWN-TEST": 49,
           "bad|NR-WARNING": 8,
-          "bad|none": 17,
           "ok|NR-COLUMN": 25,
           "ok|NR-COLUMN+NR-MARKED": 1,
           "ok|NR-CRITICAL": 22,
@@ -447,8 +446,8 @@
           "critical>critical": 16,
           "normal>abnormal": 2,
           "normal>critical": 1,
-          "normal>normal": 7,
-          "normal>unknown": 14
+          "normal>normal": 6,
+          "normal>unknown": 15
         },
         "precision": {
           "ci_high": 0.9769222732915601,
@@ -465,11 +464,11 @@
           "value": 0.9577954319761668
         },
         "review_actions": {
-          "accepted": 1445,
+          "accepted": 1428,
           "added": 20,
           "deleted": 59,
           "dismissed": 23,
-          "edited": 484,
+          "edited": 501,
           "missing": 65
         },
         "review_all_jobs": 0,
@@ -497,15 +496,15 @@
           ],
           [
             "flag",
-            57
+            40
+          ],
+          [
+            "value",
+            27
           ],
           [
             "range",
             13
-          ],
-          [
-            "value",
-            10
           ],
           [
             "unit+flag",
@@ -571,22 +570,22 @@
           "value": 0.9938271604938271
         },
         "R_NR": {
-          "ci_high": 0.7924898863143551,
-          "ci_low": 0.4087865377511576,
+          "ci_high": 0.8618613704787788,
+          "ci_low": 0.5004361928391441,
           "den": 21,
-          "num": 13,
-          "value": 0.6190476190476191
+          "num": 15,
+          "value": 0.7142857142857143
         },
         "content_rotation": {
           "none": 33
         },
         "field_accuracy": {
           "flag": {
-            "ci_high": 0.7746080098644573,
-            "ci_low": 0.6796116118402576,
+            "ci_high": 0.7941750763606382,
+            "ci_low": 0.7016071251079069,
             "den": 333,
-            "num": 243,
-            "value": 0.7297297297297297
+            "num": 250,
+            "value": 0.7507507507507507
           },
           "name": {
             "ci_high": 0.9208829023538635,
@@ -610,11 +609,11 @@
             "value": 0.7327327327327328
           },
           "value": {
-            "ci_high": 0.8080644344795096,
-            "ci_low": 0.7174053239631999,
+            "ci_high": 0.7885986118109085,
+            "ci_low": 0.6953085668679708,
             "den": 333,
-            "num": 255,
-            "value": 0.7657657657657657
+            "num": 248,
+            "value": 0.7447447447447447
           }
         },
         "headline_confusion": {
@@ -633,10 +632,11 @@
           "NR-LEGACY-URINE+NR-NOLOCATE+NR-UNKNOWN-TEST": 8,
           "NR-MARKED+NR-RANGE10+NR-REASSEMBLED+NR-UNKNOWN-TEST": 1,
           "NR-MULTI+NR-NORANGE+NR-OCR+NR-UNKNOWN-TEST": 1,
+          "NR-MULTI+NR-UNKNOWN-TEST": 1,
           "NR-NORANGE+NR-OCR+NR-UNKNOWN-TEST": 1,
           "NR-NORANGE+NR-UNKNOWN-TEST": 5,
           "NR-OCR+NR-UNKNOWN-TEST": 13,
-          "NR-UNKNOWN-TEST": 21
+          "NR-UNKNOWN-TEST": 20
         },
         "invented_by_decoy": {
           "header_demographic": 2,
@@ -669,7 +669,7 @@
           "sex_labelled_range": 12,
           "si": 11,
           "technology_column": 4,
-          "two_per_line": 15,
+          "two_per_line": 13,
           "unlabelled_multivalue": 2,
           "urine_only": 12,
           "urine_section": 13
@@ -691,23 +691,24 @@
           "bad|NR-MARKED+NR-RANGE10": 1,
           "bad|NR-MARKED+NR-UNIT": 2,
           "bad|NR-MARKED+NR-WARNING": 1,
-          "bad|NR-MULTI": 2,
-          "bad|NR-MULTI+NR-OCR": 1,
+          "bad|NR-MULTI": 5,
+          "bad|NR-MULTI+NR-NORANGE": 1,
+          "bad|NR-MULTI+NR-OCR": 4,
           "bad|NR-NORANGE": 9,
           "bad|NR-NORANGE+NR-OCR": 1,
           "bad|NR-NORANGE+NR-OCR+NR-UNIT": 4,
           "bad|NR-NORANGE+NR-OCR+NR-UNKNOWN-TEST": 1,
           "bad|NR-NORANGE+NR-UNIT": 4,
           "bad|NR-NORANGE+NR-UNKNOWN-TEST": 8,
-          "bad|NR-OCR": 9,
+          "bad|NR-OCR": 6,
           "bad|NR-OCR+NR-UNIT": 24,
           "bad|NR-OCR+NR-UNKNOWN-TEST": 6,
           "bad|NR-OCR+NR-WARNING": 7,
           "bad|NR-SPECIMEN+NR-UNKNOWN-TEST": 1,
-          "bad|NR-UNIT": 34,
+          "bad|NR-UNIT": 33,
           "bad|NR-UNKNOWN-TEST": 15,
-          "bad|NR-WARNING": 11,
-          "bad|none": 18,
+          "bad|NR-WARNING": 10,
+          "bad|none": 16,
           "ok|NR-CRITICAL": 5,
           "ok|NR-CRITICAL+NR-OCR": 1,
           "ok|NR-CRITICAL+NR-REASSEMBLED": 1,
@@ -840,12 +841,12 @@
           "value": 0.6121323529411765
         },
         "review_actions": {
-          "accepted": 83,
-          "added": 27,
+          "accepted": 81,
+          "added": 29,
           "deleted": 52,
-          "dismissed": 167,
-          "edited": 250,
-          "missing": 184
+          "dismissed": 205,
+          "edited": 252,
+          "missing": 182
         },
         "review_all_jobs": 1,
         "status": {
@@ -887,23 +888,23 @@
           ],
           [
             "value+range",
-            13
-          ],
-          [
-            "flag",
-            12
-          ],
-          [
-            "range+flag",
-            11
-          ],
-          [
-            "unit+flag",
-            11
+            14
           ],
           [
             "value+flag",
             11
+          ],
+          [
+            "range+flag",
+            10
+          ],
+          [
+            "unit+flag",
+            10
+          ],
+          [
+            "flag",
+            7
           ],
           [
             "value+range+flag",
@@ -911,6 +912,10 @@
           ],
           [
             "unit+range+flag",
+            6
+          ],
+          [
+            "value",
             6
           ],
           [
@@ -939,10 +944,6 @@
           ],
           [
             "name+value+unit+range+flag",
-            2
-          ],
-          [
-            "value+unit+flag",
             2
           ]
         ]
@@ -1092,7 +1093,7 @@
         },
         "review_actions": {
           "deleted": 6,
-          "dismissed": 9,
+          "dismissed": 18,
           "missing": 146
         },
         "review_all_jobs": 3,
@@ -1137,22 +1138,22 @@
           "value": 0.9955056179775281
         },
         "R_NR": {
-          "ci_high": 0.6345344563069328,
-          "ci_low": 0.2446996892537596,
+          "ci_high": 0.8618613704787788,
+          "ci_low": 0.5004361928391441,
           "den": 21,
-          "num": 9,
-          "value": 0.42857142857142855
+          "num": 15,
+          "value": 0.7142857142857143
         },
         "content_rotation": {
           "none": 20
         },
         "field_accuracy": {
           "flag": {
-            "ci_high": 0.8531145159339478,
-            "ci_low": 0.781853565554829,
+            "ci_high": 0.8674591819826816,
+            "ci_low": 0.7987003140353686,
             "den": 445,
-            "num": 365,
-            "value": 0.8202247191011236
+            "num": 372,
+            "value": 0.8359550561797753
           },
           "name": {
             "ci_high": 0.9448115651223113,
@@ -1176,11 +1177,11 @@
             "value": 0.8539325842696629
           },
           "value": {
-            "ci_high": 0.965315458958851,
-            "ci_low": 0.9236398551254367,
+            "ci_high": 0.95237225054515,
+            "ci_low": 0.9053916490098644,
             "den": 445,
-            "num": 422,
-            "value": 0.9483146067415731
+            "num": 415,
+            "value": 0.9325842696629213
           }
         },
         "headline_confusion": {
@@ -1193,8 +1194,9 @@
           "NR-COLUMN+NR-NORANGE+NR-UNKNOWN-TEST": 1,
           "NR-COLUMN+NR-UNKNOWN-TEST": 1,
           "NR-LEGACY-URINE+NR-NOLOCATE+NR-UNKNOWN-TEST": 6,
+          "NR-MULTI+NR-OCR+NR-UNKNOWN-TEST": 1,
           "NR-NORANGE+NR-UNKNOWN-TEST": 4,
-          "NR-OCR+NR-UNKNOWN-TEST": 6,
+          "NR-OCR+NR-UNKNOWN-TEST": 5,
           "NR-UNKNOWN-TEST": 14
         },
         "invented_by_decoy": {
@@ -1250,8 +1252,9 @@
           "bad|NR-MARKED+NR-RANGE10": 1,
           "bad|NR-MARKED+NR-RANGE10+NR-UNKNOWN-TEST": 1,
           "bad|NR-MARKED+NR-UNKNOWN-TEST": 1,
+          "bad|NR-MULTI": 6,
           "bad|NR-MULTI+NR-NORANGE": 1,
-          "bad|NR-MULTI+NR-OCR": 1,
+          "bad|NR-MULTI+NR-OCR": 2,
           "bad|NR-NORANGE": 14,
           "bad|NR-NORANGE+NR-OCR": 3,
           "bad|NR-NORANGE+NR-OCR+NR-UNKNOWN-TEST": 1,
@@ -1259,7 +1262,7 @@
           "bad|NR-NORANGE+NR-REASSEMBLED+NR-UNKNOWN-TEST": 2,
           "bad|NR-NORANGE+NR-UNIT": 8,
           "bad|NR-NORANGE+NR-UNKNOWN-TEST": 6,
-          "bad|NR-OCR": 4,
+          "bad|NR-OCR": 3,
           "bad|NR-OCR+NR-REASSEMBLED+NR-WARNING": 1,
           "bad|NR-OCR+NR-UNIT": 6,
           "bad|NR-OCR+NR-UNKNOWN-TEST": 5,
@@ -1269,7 +1272,7 @@
           "bad|NR-UNIT": 32,
           "bad|NR-UNKNOWN-TEST": 14,
           "bad|NR-WARNING": 26,
-          "bad|none": 11,
+          "bad|none": 5,
           "ok|NR-COLUMN": 1,
           "ok|NR-CRITICAL": 7,
           "ok|NR-CRITICAL+NR-REASSEMBLED": 1,
@@ -1401,11 +1404,11 @@
           "value": 0.8180147058823529
         },
         "review_actions": {
-          "accepted": 198,
+          "accepted": 192,
           "added": 28,
           "deleted": 32,
           "dismissed": 31,
-          "edited": 247,
+          "edited": 253,
           "missing": 71
         },
         "review_all_jobs": 0,
@@ -1442,11 +1445,11 @@
             15
           ],
           [
-            "flag",
-            14
+            "unit+flag",
+            11
           ],
           [
-            "unit+flag",
+            "value",
             11
           ],
           [
@@ -1458,16 +1461,16 @@
             10
           ],
           [
+            "flag",
+            7
+          ],
+          [
             "name+unit",
             6
           ],
           [
             "name+unit+range+flag",
             5
-          ],
-          [
-            "value",
-            4
           ],
           [
             "name+range+flag",
@@ -1604,13 +1607,13 @@
       },
       "native": {
         "M1": {
-          "ci_high": 0.05025651839940033,
-          "ci_low": 0.032922196205258075,
+          "ci_high": 0.04092670139572663,
+          "ci_low": 0.02540232472058497,
           "den": 2014,
-          "num": 82,
+          "num": 65,
           "pass": false,
           "target": "<= 0.5%",
-          "value": 0.0407149950347567
+          "value": 0.03227408142999007
         },
         "M2": {
           "ci_high": 0.9952130255480596,
@@ -1676,19 +1679,19 @@
           "value": 0.2
         },
         "M7": {
-          "ci_high": 0.3086170077477286,
-          "ci_low": 0.26923708192772,
+          "ci_high": 0.3171368121621557,
+          "ci_low": 0.27742619596618545,
           "den": 2031,
-          "num": 586,
+          "num": 603,
           "pass": false,
           "target": "<= 15%",
-          "value": 0.28852781880846873
+          "value": 0.2968980797636632
         },
         "components": {
           "M1": {
             "invented": 0,
             "omitted": 65,
-            "wrong": 17
+            "wrong": 0
           }
         },
         "crashes": {},
@@ -1703,13 +1706,13 @@
       },
       "photo": {
         "M1": {
-          "ci_high": 0.3958746032507909,
-          "ci_low": 0.31572079089824406,
+          "ci_high": 0.38838255510221986,
+          "ci_low": 0.30861007419360165,
           "den": 544,
-          "num": 193,
+          "num": 189,
           "pass": false,
           "target": "<= 1.5%",
-          "value": 0.3547794117647059
+          "value": 0.3474264705882353
         },
         "M2": {
           "ci_high": 0.8618799089087867,
@@ -1775,19 +1778,19 @@
           "value": 0.1111111111111111
         },
         "M7": {
-          "ci_high": 0.8822266873485921,
-          "ci_low": 0.8248631451616172,
-          "den": 576,
-          "num": 493,
+          "ci_high": 0.8927482240454385,
+          "ci_low": 0.8392647875961332,
+          "den": 615,
+          "num": 534,
           "pass": null,
           "target": "info",
-          "value": 0.8559027777777778
+          "value": 0.8682926829268293
         },
         "components": {
           "M1": {
             "invented": 0,
-            "omitted": 175,
-            "wrong": 18
+            "omitted": 173,
+            "wrong": 16
           }
         },
         "crashes": {},
@@ -1875,9 +1878,9 @@
         },
         "M7": {
           "ci_high": 1.0,
-          "ci_low": 0.7961166989641515,
-          "den": 15,
-          "num": 15,
+          "ci_low": 0.8620237953250198,
+          "den": 24,
+          "num": 24,
           "pass": null,
           "target": "info",
           "value": 1.0
@@ -1901,13 +1904,13 @@
       },
       "scan": {
         "M1": {
-          "ci_high": 0.18324480452620265,
-          "ci_low": 0.1231238649461598,
+          "ci_high": 0.1713722797091036,
+          "ci_low": 0.11309224248343877,
           "den": 544,
-          "num": 82,
+          "num": 76,
           "pass": false,
           "target": "<= 1.5%",
-          "value": 0.15073529411764705
+          "value": 0.13970588235294118
         },
         "M2": {
           "ci_high": 0.9851349055950829,
@@ -1973,19 +1976,19 @@
           "value": 0.0
         },
         "M7": {
-          "ci_high": 0.6697581863876396,
-          "ci_low": 0.5882026622527281,
+          "ci_high": 0.6806285211802898,
+          "ci_low": 0.5996023287815484,
           "den": 535,
-          "num": 337,
+          "num": 343,
           "pass": null,
           "target": "info",
-          "value": 0.6299065420560748
+          "value": 0.6411214953271028
         },
         "components": {
           "M1": {
             "invented": 0,
             "omitted": 71,
-            "wrong": 11
+            "wrong": 5
           }
         },
         "crashes": {},
@@ -2006,7 +2009,7 @@
       "version": "1"
     },
     "gate_mode": "baseline",
-    "git_sha": "b93ed62893d0d396481ae4ca29fd17bd1aeaf597",
+    "git_sha": "ca1105033eb01e06a44c8c63e670bd9b716abac4",
     "judge": {
       "digest": "7a62728b3117732cbeff5451b3edf842acd3162282fd2495af18b4cff3731671",
       "modules": {
