@@ -214,11 +214,12 @@ def test_rw13_acceptance_errors():
 def test_rw13b_a_number_for_a_test_with_a_unit_needs_the_unit_whoever_typed_it():
     """T20 H2 (S6). The extractor's NR-UNIT code is not the only source: a row the clinician added, converted from
     an unread line or stripped of its unit carries no NR-UNIT, yet the engine would assume a unit for it. Total
-    Leucocyte Count 7.2 is normal in x10^3/uL and impossible in /uL; the engine assumes /uL and calls it critical."""
+    Leucocyte Count 7.2 is normal in x10^3/uL and impossible in /uL. (Before P3 T10 the engine assumed /uL and called
+    it critical; now it never assumes a unit for it: UNKNOWN. The acceptance rule stays: no number without its unit.)"""
     from app.services.lab_engine.analytes import REGISTRY
 
     pre = analyze_lab_rows([ParsedRow(name="Total Leucocyte Count", value=7.2, specimen="serum")], "male", 45).rows[0]
-    assert pre.analyte_key == "wbc" and pre.flag == "CRITICAL_LOW" and "assumed" in pre.note     # why it matters
+    assert pre.analyte_key == "wbc" and pre.flag == "UNKNOWN" and not pre.critical              # S6: no assumed critical
     assert REGISTRY["wbc"].unit and REGISTRY["potassium"].unit and not REGISTRY["inr"].unit      # registry facts
     added = dict(origin="manual", status="added", review_codes=[])
     assert acceptance_errors(_rd(analyte_key="wbc", unit_raw=None, **added)) == ["UNIT_REQUIRED"]

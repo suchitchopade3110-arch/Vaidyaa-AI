@@ -1460,14 +1460,15 @@ def test_an_unread_line_converted_into_a_row_keeps_its_provenance_and_is_scored(
 
 def test_h2_unitless_count_cannot_be_added_or_converted_without_a_unit(review):
     """T20 H2 (S6). Total Leucocyte Count 7.2 with no unit is a normal count read as x10^3/uL and an impossible one
-    read as /uL; the engine assumes /uL for a unit-less count and raises "severe leukopenia". So the result must not
-    be added, or an unread line converted into it, without a unit; with the unit it is scored NORMAL (registry
-    4.0-11.0 x10^3/uL) and the all-normal N1 subset raises no alert."""
+    read as /uL. (Before P3 T10 the engine assumed /uL for a unit-less count and raised "severe leukopenia"; now it
+    scores the row UNKNOWN and raises no critical.) The result still must not be added, or an unread line converted
+    into it, without a unit; with the unit it is scored NORMAL (registry 4.0-11.0 x10^3/uL) and the all-normal N1
+    subset raises no alert."""
     from app.services.lab_engine import analyze_lab_rows
     from app.services.lab_engine.models import ParsedRow
 
     pre = analyze_lab_rows([ParsedRow(name="Total Leucocyte Count", value=7.2, specimen="serum")], "male", 45).rows[0]
-    assert pre.flag == "CRITICAL_LOW" and "assumed" in pre.note           # precondition: the assumed unit
+    assert pre.flag == "UNKNOWN" and not pre.critical                     # precondition: no unit is assumed (S6)
     f = review
     a = f.user()
     job = f.uploaded(a, N1_CERTAIN + [UNREAD_CALCIUM])

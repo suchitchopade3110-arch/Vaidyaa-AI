@@ -200,14 +200,6 @@ def _plausible_bounds(analyte: Any) -> Tuple[Optional[float], Optional[float]]:
     return lo, hi
 
 
-def _in_window(value: float, lo: Optional[float], hi: Optional[float]) -> bool:
-    if lo is None and hi is None:
-        return True
-    low = 0.2 * (lo or 0.0)
-    high = 5.0 * hi if hi else (lo or 1.0) * 30
-    return low <= value <= high
-
-
 def _bound_consistent(printed: Optional[float], canonical: Optional[float]) -> Optional[bool]:
     if printed is None or canonical is None:
         return None
@@ -228,6 +220,70 @@ def _range_matches(fn: Optional[Converter], ref_low: Optional[float], ref_high: 
         checks.append(_bound_consistent(p, canon))
     known = [c for c in checks if c is not None]
     return bool(known) and all(known)
+
+
+# the cell-count units a printed number can be in, per analyte (labels as printed; multiplier relative to /uL):
+# platelets are also printed in lakh/cumm; no other count is
+_COUNT_LABELS = {"platelets": (("x10^3/uL", 1e3), ("lakh/uL", 1e5))}
+_COUNT_LABELS_DEFAULT = (("x10^3/uL", 1e3),)
+
+
+def unit_candidates(analyte: Any) -> list:
+    """Every unit a printed number of this analyte could be in: ``[(label, fn)]``, ``fn`` converting the printed
+    number to the canonical unit (None = the canonical unit itself). The canonical unit, every conversion the registry
+    knows and, for a cell count, the count multipliers it is printed in (P3 T10, plans/P3.md 4.7.3)."""
+    out: list = [("", None)]
+    for ukey, conv in analyte.equivalents.items():
+        if conv == 1.0 or count_multiplier(ukey) is not None:
+            continue
+        out.append((ukey, _as_fn(conv)))
+    if count_multiplier(analyte.unit) == 1.0:
+        for label, mult in _COUNT_LABELS.get(getattr(analyte, "key", ""), _COUNT_LABELS_DEFAULT):
+            out.append((label, lambda v, f=mult: v * f))
+    return out
+
+
+def plausible_window(analyte: Any) -> Tuple[Optional[float], Optional[float]]:
+    """Canonical-unit bounds outside which a printed number is not a physiological result in that unit: 0.2 x the
+    lowest and 5 x the highest registry range bound, widened to 0.3 x / 3 x the critical limits so that a critical
+    value itself is never "implausible" (creatinine 12.5 mg/dL is critical, not an error)."""
+    lo, hi = _plausible_bounds(analyte)
+    crit = [c for c in getattr(analyte, "criticals", ()) if getattr(c, "priority", 1) <= 1]
+    lows = [c.limit for c in crit if c.direction == "below"]
+    highs = [c.limit for c in crit if c.direction == "above"]
+    low = None if lo is None else 0.2 * lo
+    if lows:
+        low = min(0.3 * min(lows), low if low is not None else 0.3 * min(lows))
+    high = None if hi is None else (5.0 * hi if hi else (lo or 1.0) * 30)
+    if highs:
+        high = max(3.0 * max(highs), high if high is not None else 0.0)
+    return low, high
+
+
+def plausible_candidates(analyte: Any, value: float) -> list:
+    """``[(label, fn, canonical_value)]`` of the units in which ``value`` is a possible result; every unit when none
+    is (an extreme value is then judged under all of them)."""
+    low, high = plausible_window(analyte)
+    allc, ok = [], []
+    for label, fn in unit_candidates(analyte):
+        try:
+            cv = fn(value) if fn else value
+        except Exception:
+            continue
+        allc.append((label, fn, cv))
+        if (low is None or cv >= low) and (high is None or cv <= high):
+            ok.append((label, fn, cv))
+    return ok or allc
+
+
+def candidate_criticals(analyte: Any, value: float) -> list:
+    """``[(label, critical)]`` for every possible unit under which ``value`` would be a critical value of ``analyte``."""
+    hits = []
+    for label, _fn, cv in plausible_candidates(analyte, value):
+        c = canonical_critical(analyte, cv)
+        if c is not None:
+            hits.append((label or analyte.unit, c))
+    return hits
 
 
 def resolve_unit(analyte: Any, printed_unit: Optional[str], value: Optional[float] = None,
@@ -260,11 +316,7 @@ def resolve_unit(analyte: Any, printed_unit: Optional[str], value: Optional[floa
     if ckey == "":
         return UnitResolution("same", None, canon)
     has_range = ref_low is not None or ref_high is not None
-    candidates = [("", None)]  # canonical
-    for ukey, conv in analyte.equivalents.items():
-        if conv == 1.0 or count_multiplier(ukey) is not None:
-            continue
-        candidates.append((ukey, _as_fn(conv)))
+    candidates = unit_candidates(analyte)
     if has_range:
         good = [(label, fn) for label, fn in candidates if _range_matches(fn, ref_low, ref_high, analyte)]
         if len(good) == 1:
@@ -276,33 +328,48 @@ def resolve_unit(analyte: Any, printed_unit: Optional[str], value: Optional[floa
                                   note=f"unit not printed; inferred {label} from the printed range (reported as {{value}} {label})")
         why = "printed range matches no single unit" if good else f"printed range does not match {canon}"
         return UnitResolution("missing_bad", None, "", note=f"unit missing; {why}", ok=False)
-    # no printed range and no printed unit: plausibility windows on the canonical range.
-    # A value that is a CRITICAL value in the canonical unit is never hidden behind a missing unit
-    # (Creatinine 12.5, Troponin I 2.5, Triglycerides 880): it is assessed in the canonical unit
-    # and the assumption is shown as a warning. Unless the canonical reading is physiologically
-    # near-impossible AND an alternative unit makes it ordinary (Glucose 5.5 is mmol/L, not 5.5 mg/dL).
-    lo, hi = _plausible_bounds(analyte)
+    # no printed range and no printed unit: the value is judged in every unit it could be a possible result in
+    # (plausibility windows, widened so that a critical value is never "impossible"). A critical verdict from an
+    # assumed unit is allowed only when it is the same under every possible unit (K 6.9 mmol/L = mEq/L; glucose
+    # 1200 mg/dL or 21 600 mg/dL as mmol/L): otherwise the value is UNKNOWN and the review shows the critical
+    # reading (S3, S6; plans/P3.md 4.7.3).
     if value is None:
         return UnitResolution("missing_bad", None, "", note=f"unit missing; value implausible in {canon}", ok=False)
-    canon_in = _in_window(value, lo, hi)
-    below_window = bool(lo) and value < 0.2 * lo
-    alt_plausible = []
+    assumed = f"unit not printed; assumed {canon}"
+    low, high = plausible_window(analyte)
+
+    def possible(v: float) -> bool:
+        return (low is None or v >= low) and (high is None or v <= high)
+
+    canon_in = possible(value)
+    alts = []
     for label, fn in candidates[1:]:
         try:
-            if _in_window(fn(value), lo, hi):
-                alt_plausible.append(label)
+            if possible(fn(value)):
+                alts.append((label, fn))
         except Exception:
             continue
-    assumed = f"unit not printed; assumed {canon}"
-    if canonical_critical(analyte, value) is not None and not (below_window and alt_plausible):
-        extra = f" (could also be {alt_plausible[0]})" if alt_plausible else ""
-        return UnitResolution("inferred", None, canon, note=assumed + extra, warn=True)
-    if canon_in and not alt_plausible:
-        return UnitResolution("inferred", None, canon, note=assumed)
-    if canon_in and alt_plausible:
+    readings = ([("", None)] if canon_in else []) + alts
+    if not readings:
+        readings = candidates                       # an extreme value: judged under every unit
+    verdicts = {}
+    for label, fn in readings:
+        c = canonical_critical(analyte, fn(value) if fn else value)
+        verdicts[label or canon] = c.direction if c is not None else None
+    if any(verdicts.values()):
+        if len(set(verdicts.values())) == 1 and canon in verdicts:
+            return UnitResolution("inferred", None, canon, note=assumed, warn=True)
+        crit_label = next(label for label, d in verdicts.items() if d)
+        others = "" if len(set(verdicts.values())) == 1 else ", and not in other units"
         return UnitResolution("missing_bad", None, "",
-                              note=f"unit missing; value plausible in both {canon} and {alt_plausible[0]}", ok=False)
-    if alt_plausible or below_window:
+                              note=f"unit missing; {fmt_num(value)} would be critical if the unit is {crit_label}"
+                                   f"{others}: check the unit", ok=False)
+    if canon_in and not alts:
+        return UnitResolution("inferred", None, canon, note=assumed)
+    if canon_in and alts:
+        return UnitResolution("missing_bad", None, "",
+                              note=f"unit missing; value plausible in both {canon} and {alts[0][0]}", ok=False)
+    if alts:
         return UnitResolution("missing_bad", None, "", note=f"unit missing; value implausible in {canon}", ok=False)
     return UnitResolution("inferred", None, canon, note=assumed, warn=True)
 

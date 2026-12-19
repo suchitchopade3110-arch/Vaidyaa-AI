@@ -754,7 +754,10 @@ def test_gender_and_age_are_optional_everywhere():
 def test_critical_value_without_any_sex_age_or_range_still_alerts(tmp_path, monkeypatch):
     result = _txt_pipeline(tmp_path, monkeypatch, "Potassium 6.9\nHemoglobin 6.1", gender=None)
     flags = {r["test"]: r["flag"] for r in result.lab_values}
-    assert flags["Potassium"] == "CRITICAL_HIGH" and flags["Hemoglobin"] == "CRITICAL_LOW"
+    # K 6.9 is critical in mmol/L and mEq/L alike (unit-invariant); Hb 6.1 is critical in g/dL (< 7.0) but 6.1 mmol/L
+    # is only 9.8 g/dL: the verdict depends on the missing unit, so it is UNKNOWN and reviewed, never an assumed critical
+    # (P3 T10, S6; plans/P3.md 9.4)
+    assert flags["Potassium"] == "CRITICAL_HIGH" and flags["Hemoglobin"] == "UNKNOWN"
     assert result.risk_label == "critical" and result.risk_score >= 90
 
 
@@ -1355,7 +1358,7 @@ EXPECTED = {
     'csv1|wide format (one row per patient)': (
         'critical',
         [
-            ('Hemoglobin', 6.1, 'g/dL', 'CRITICAL_LOW'),
+            ('Hemoglobin', 6.1, '', 'UNKNOWN'),            # P3 T10: no unit; 6.1 g/dL is critical, 6.1 mmol/L is not
             ('Potassium', 6.9, 'mmol/L', 'CRITICAL_HIGH'),
             ('Sodium', 118.0, 'mmol/L', 'CRITICAL_LOW'),
             ('Glucose', 480.0, 'mg/dL', 'CRITICAL_HIGH'),
@@ -1643,10 +1646,13 @@ EXPECTED = {
         ('Hemoglobin A2', 6.5, '%', 'HIGH'),
         ('ESR', 60.0, 'mm/hr', 'HIGH'),
     ]),   # WARN: Hemoglobin A2: none of the printed age-specific ranges covers age 40
+    # P3 T10 (S6): only the unit-invariant critical stays CRITICAL. Creatinine 12.5 is critical in mg/dL, 0.14 mg/dL as
+    # umol/L; troponin I 2.5 ng/mL is critical, 2.5 ng/L is not; glucose 38 mg/dL is critical low, 38 mmol/L (684 mg/dL)
+    # critical high: the direction depends on the missing unit. Triglycerides 880 is critical in mg/dL and in mmol/L.
     'review4_a3|B10 no-unit bare criticals': ('critical', [
-        ('Creatinine', 12.5, 'mg/dL', 'CRITICAL_HIGH'),
-        ('Troponin I', 2.5, 'ng/mL', 'CRITICAL_HIGH'),
-        ('Glucose', 38.0, 'mg/dL', 'CRITICAL_LOW'),
+        ('Creatinine', 12.5, '', 'UNKNOWN'),
+        ('Troponin I', 2.5, '', 'UNKNOWN'),
+        ('Glucose', 38.0, '', 'UNKNOWN'),
         ('Triglycerides', 880.0, 'mg/dL', 'CRITICAL_HIGH'),
     ]),   # WARN: Creatinine: unit not printed; assumed mg/dL (could also be umol/l); Troponin I: unit not printed; assumed ng/mL (could also be ng/l); Glucose: unit not printed; assumed mg/dL (could also be mmol/l); T
     'review4_a3|B11 by/patient words': ('critical', [
@@ -2092,7 +2098,9 @@ def test_unknown_unit_with_a_printed_range_is_scored_on_the_printed_range_but_no
 
 
 def test_bare_value_far_above_the_upper_limit_is_evaluated_for_criticals_with_an_assumed_unit_warning():
-    for text, key in [("Glucose 1200", "Glucose"), ("Potassium 69", "Potassium"), ("Hemoglobin 6.1", "Hemoglobin")]:
+    # Glucose 1200 is critical in mg/dL and in mmol/L (x 18 = 21 600 mg/dL), K 69 in mmol/L and mEq/L: unit-invariant
+    # (P3 T10). Hemoglobin 6.1 is not (6.1 g/dL critical, 6.1 mmol/L = 9.8 g/dL not): see the A-N4d test.
+    for text, key in [("Glucose 1200", "Glucose"), ("Potassium 69", "Potassium")]:
         analysis = _analyse(text, sex="M", age=40)
         (row,) = analysis.rows
         assert row.flag.startswith("CRITICAL"), text
@@ -2367,7 +2375,6 @@ def test_a_n4a_the_header_unit_applies_to_rows_without_a_unit_cell(tmp_path):
 
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T10", "a unit-less 7.2 is scored as 7.2 /uL, a false CRITICAL_LOW")
 def test_a_n4b_a_unitless_wbc_is_never_a_critical_and_cannot_be_accepted_without_a_unit(tmp_path):
     from app.services.review import rows as rows_mod
 
@@ -2379,7 +2386,6 @@ def test_a_n4b_a_unitless_wbc_is_never_a_critical_and_cannot_be_accepted_without
 
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T10", "an unrecognised OCR-garbled unit is not reviewed as a unit problem")
 def test_a_n4c_a_garbled_unit_is_reviewed_and_never_critical(tmp_path):
     rd = read(write_pdf(tmp_path / "n4c.pdf", [[text_line(100, "WBC 7.2 KuL 4.0-10.5")]]), "male", 40)
     wbc = rd.one("wbc")
@@ -2387,7 +2393,6 @@ def test_a_n4c_a_garbled_unit_is_reviewed_and_never_critical(tmp_path):
 
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T10", "a unit-less hemoglobin 6.1 is read as g/dL and called CRITICAL_LOW (S6)")
 def test_a_n4d_a_unitless_hemoglobin_that_looks_critical_is_unknown_until_the_unit_is_confirmed(tmp_path):
     """6.1 g/dL is critical (the engine's haemoglobin limit is 7.0); 6.1 mmol/L = 9.8 g/dL is only LOW. The verdict depends on the unit, so the unit must be confirmed, and the critical must not be hidden."""
     rd = read(write_pdf(tmp_path / "n4d.pdf", [[text_line(100, "Hemoglobin 6.1")]]), "male", 40)
@@ -2724,3 +2729,141 @@ def test_nn_08_a_qualifier_that_changes_identity_never_resolves_to_the_plain_blo
              "Calcium (Ionized)": "calcium", "Glucose (Urine)": "glucose_unspecified",
              "Creatinine, 24 Hour Urine": "creatinine", "Sodium, Spot Urine": "sodium"}[name]
     assert hit is None or hit.key != plain, (name, hit and hit.key)
+
+
+# ── P3 T10: units (plans/P3.md 4.7; UN-01…07, PR-02) ───────────────────────────────────────────────────────────
+
+def _bare(name, value, unit=None, lo=None, hi=None, sex="M", age=45, **kw):
+    from app.services.lab_engine import analyze_lab_rows
+    from app.services.lab_engine.models import ParsedRow
+
+    p = ParsedRow(name=name, value=float(value), unit=unit, ref_low=lo, ref_high=hi, line=f"{name} {value}", **kw)
+    analysis = analyze_lab_rows([p], sex, age)
+    return analysis.rows[0], analysis
+
+
+@pytest.mark.parametrize("name,value,lo,hi,canonical_value", [
+    # a count with a printed range but no unit takes the multiplier that puts the range where the registry has it:
+    # 4.0-11.0 is x10^3/uL (4 000-11 000 /uL), 150-450 is x10^3/uL, 1.5-4.5 is lakh/uL (150 000-450 000 /uL)
+    ("WBC", 7.2, 4.0, 11.0, 7200.0), ("Platelets", 250, 150, 450, 250000.0), ("Platelets", 2.5, 1.5, 4.5, 250000.0),
+    ("Neutrophils Absolute", 4.2, 1.8, 7.7, 4200.0),
+])
+def test_un_01_a_count_without_a_unit_takes_its_multiplier_from_the_printed_range(name, value, lo, hi, canonical_value):
+    row, _ = _bare(name, value, None, lo, hi)
+    assert row.flag == "NORMAL" and row.value == pytest.approx(canonical_value)
+    assert not row.flag.startswith("CRITICAL")
+
+
+def test_un_02_a_count_range_that_fits_no_single_multiplier_is_unknown_not_guessed():
+    row, analysis = _bare("WBC", 7.2, None, 0.1, 900.0)
+    assert row.flag == "UNKNOWN" and analysis.warnings
+
+
+@pytest.mark.parametrize("name,value", [
+    ("Hemoglobin", 6.1),     # 6.1 g/dL is critical (< 7.0); 6.1 mmol/L = 9.8 g/dL is not
+    ("Platelets", 15),       # 15 x10^3/uL is critical LOW (< 20); 15 lakh/uL = 1.5 million /uL is critical HIGH
+    ("Creatinine", 12.5),    # 12.5 mg/dL is critical (> 10); 12.5 umol/L = 0.14 mg/dL is not
+])
+def test_un_03_no_critical_from_an_assumed_unit_unless_the_verdict_is_the_same_in_every_unit(name, value):
+    row, analysis = _bare(name, value, None)
+    assert row.flag == "UNKNOWN" and row.value_type == "unit_mismatch", (name, row.flag)
+    assert any("critical" in w.lower() and "unit" in w.lower() for w in analysis.warnings), analysis.warnings
+
+
+@pytest.mark.parametrize("text,key", [("Glucose 1200", "glucose"), ("Potassium 69", "potassium"), ("Sodium 99", "sodium")])
+def test_un_04_a_unit_invariant_critical_value_is_still_critical_without_a_unit(text, key):
+    """mmol/L and mEq/L are the same number for the ions; glucose 1200 is critical in mg/dL and (x 18) in mmol/L."""
+    analysis = _analyse(text, sex="M", age=40)
+    (row,) = analysis.rows
+    assert row.flag.startswith("CRITICAL")
+
+
+def test_un_05_the_review_flags_a_unitless_value_that_would_be_critical_in_some_unit():
+    from app.services.review.rules import RowContext, review_verdict
+
+    row, _ = _bare("Hemoglobin", 6.1)
+    verdict = review_verdict(row, RowContext())
+    assert {"NR-UNIT", "NR-CRITICAL"} <= set(verdict.codes) and verdict.reasons[0] == "Looks critical — please verify"
+    # a unit-less value that is ordinary in every possible unit only needs its unit: no critical wording
+    ordinary, _ = _bare("Potassium", 4.2)
+    assert review_verdict(ordinary, RowContext()).codes == ["NR-UNIT"]
+    # a printed unit settles it
+    printed, _ = _bare("Hemoglobin", 6.1, "g/dL")
+    assert printed.flag == "CRITICAL_LOW"
+    mmol, _ = _bare("Hemoglobin", 6.1, "mmol/L")
+    assert mmol.flag == "LOW" and "NR-CRITICAL" not in review_verdict(mmol, RowContext()).codes
+
+
+def test_un_06_an_unrecognised_unit_is_a_unit_problem_and_never_a_critical():
+    from app.services.review.rules import RowContext, review_verdict
+
+    row, _ = _bare("WBC", 7.2, "KuL", 4.0, 10.5)
+    verdict = review_verdict(row, RowContext())
+    assert "NR-UNIT" in verdict.codes and not row.flag.startswith("CRITICAL")
+    no_range, _ = _bare("WBC", 1.5, "KuL")
+    assert no_range.flag == "UNKNOWN" and "NR-UNIT" in review_verdict(no_range, RowContext()).codes
+
+
+def test_un_07_lakh_range_text_with_a_plain_count_is_normal_not_high():
+    """Platelets 2,50,000 /cumm against "1.5-4.5 lakh": 250 000 lies inside 150 000-450 000."""
+    from app.services.lab_engine import analyze_lab_rows, parse_lab_text
+
+    rows, _ = parse_lab_text("Platelets 2,50,000 /cumm 1.5-4.5 lakh/cumm")
+    row = analyze_lab_rows(rows, "M", 45).rows[0]
+    assert row.flag == "NORMAL"
+
+
+def test_un_08_a_bare_haemoglobin_of_61_is_critical_in_two_directions_so_it_is_unknown_and_reviewed():
+    """61 g/dL (critical high, > 19.9) or 61 g/L = 6.1 g/dL (critical low, < 7.0): both critical, opposite directions:
+    never an assumed critical; the review says it looks critical."""
+    from app.services.review.rules import RowContext, review_verdict
+
+    row, analysis = _bare("Hemoglobin", 61)
+    assert row.flag == "UNKNOWN" and analysis.warnings
+    assert "NR-CRITICAL" in review_verdict(row, RowContext()).codes
+
+
+def test_pr_02_no_prelim_critical_without_a_unit_unless_every_possible_unit_agrees():
+    """Property: sweep values on a log grid for every analyte with a critical limit, with no unit and no range. A
+    CRITICAL flag may only appear when the critical verdict (and its direction) is the same under the canonical unit,
+    every conversion the registry knows and the cell-count multipliers the analyte is printed in, over the units in
+    which the number is a possible result (clinical window: 0.2 x the lowest and 5 x the highest reference bound,
+    widened to 0.3 x / 3 x the critical limits so that a critical value is never "impossible")."""
+    from app.services.lab_engine.analytes import REGISTRY
+    from app.services.lab_engine.units import canonical_critical
+
+    checked = flagged = 0
+    for key, analyte in REGISTRY.items():
+        limits = [c for c in analyte.criticals if c.priority == 1]
+        if not limits or analyte.generic:
+            continue
+        lows = [lo for lo, _ in analyte.all_ranges() if lo is not None]
+        highs = [hi for _, hi in analyte.all_ranges() if hi is not None]
+        floor = 0.2 * min(lows) if lows else 0.0
+        ceil = 5.0 * max(highs) if highs else 1e12
+        below = [c.limit for c in limits if c.direction == "below"]
+        above = [c.limit for c in limits if c.direction == "above"]
+        if below:
+            floor = min(floor, 0.3 * min(below))
+        if above:
+            ceil = max(ceil, 3.0 * max(above))
+        factors = [lambda v: v]
+        for ukey, conv in analyte.equivalents.items():
+            if "/" in ukey and ukey.split("/")[0] in ("x10^3", "x10^9", "lakh", "x10^6", "x10^12", "thou", "million"):
+                continue
+            factors.append(conv if callable(conv) else (lambda v, f=float(conv): v * f))
+        if analyte.unit == "/µL":
+            factors += [lambda v, m=m: v * m for m in ((1e3, 1e5) if key == "platelets" else (1e3,))]
+        for i in range(-12, 28):
+            value = round(0.05 * 10 ** (i / 4.0), 4)
+            row, _ = _bare(analyte.display, value)
+            if row.analyte_key != key:
+                continue                        # the display name resolves to a sibling analyte: not this key
+            canon = [f(value) for f in factors]
+            possible = [v for v in canon if floor <= v <= ceil] or canon
+            verdicts = {getattr(canonical_critical(analyte, v), "direction", None) for v in possible}
+            if row.flag.startswith("CRITICAL"):
+                flagged += 1
+                assert verdicts in ({"below"}, {"above"}), (key, value, row.flag, verdicts)
+            checked += 1
+    assert checked > 300 and flagged > 20

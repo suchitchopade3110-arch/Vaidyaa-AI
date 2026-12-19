@@ -20,7 +20,7 @@ from typing import Optional, Sequence
 from app.services.lab_engine.analytes import REGISTRY, match_analyte
 from app.services.lab_engine.evaluate import NON_BLOOD_SPECIMENS
 from app.services.lab_engine.models import ScoredRow
-from app.services.lab_engine.units import canonical_critical, resolve_unit
+from app.services.lab_engine.units import candidate_criticals, canonical_critical, plausible_candidates, resolve_unit
 
 OCR_CONFIDENCE_THRESHOLD = 0.90          # FR-1.3
 MARKED_PCT = 50.0                        # the engine's HIGH severity: more than 50 % beyond the bound
@@ -175,13 +175,29 @@ def _ambiguous_critical(r: ScoredRow) -> bool:
                for v in values)
 
 
+def _unit_candidate_critical(r: ScoredRow) -> bool:
+    """A numeric blood row printed WITHOUT a unit that the engine could not place (UNKNOWN, unit_mismatch) but that
+    would be a critical value in some unit the analyte is printed in (P3 T10, S3/S6): the critical must reach a
+    clinician even though the engine, rightly, assumed no unit. Hemoglobin 6.1 is critical as g/dL (< 7.0) and 9.8 g/dL
+    (not critical) as mmol/L."""
+    p = r.parsed
+    if r.value_type != "unit_mismatch" or (p.unit or "").strip() or p.value is None or not _blood(r):
+        return False
+    analyte = REGISTRY.get(r.analyte_key) if r.analyte_key else None
+    if analyte is None or analyte.generic:
+        return False
+    return bool(candidate_criticals(analyte, p.value)) or any(
+        beyond_review_critical(analyte.key, cv, p.qualifier) is not None
+        for _label, _fn, cv in plausible_candidates(analyte, p.value))
+
+
 def review_verdict(r: ScoredRow, ctx: Optional[RowContext] = None) -> ReviewVerdict:
     ctx = ctx or RowContext()
     p = r.parsed
     found: dict[str, str] = {}
     numeric = r.value_type in _NUMERIC_TYPES and r.value is not None
 
-    if r.flag.startswith("CRITICAL") or _review_critical(r) or _ambiguous_critical(r):
+    if r.flag.startswith("CRITICAL") or _review_critical(r) or _ambiguous_critical(r) or _unit_candidate_critical(r):
         found["NR-CRITICAL"] = CRITICAL_REASON
 
     if p.candidates or p.ambiguity or r.value_type == "ambiguous":
