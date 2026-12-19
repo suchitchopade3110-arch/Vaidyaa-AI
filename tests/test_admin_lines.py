@@ -37,6 +37,7 @@ def test_ad_01_a_line_with_positive_evidence_gets_its_kind(text, kind):
     "pH 6.0", "pH 7.40 7.35 - 7.45", "Hemoglobin 14.2 g/dL 13.0 - 17.0", "Calcium 9.5 mg/dL 8.5 - 10.5",
     "Total WBC Count 7.2 x10^3/uL 4.0 - 11.0", "Serum Potassium 4.2 mmol/L 3.5 - 5.1", "Platelets 250000 /cumm",
     "Reports in 24 hrs = 15.0 ESR 10 mm/hr 0-15", "Test Name : Serum Potassium", "HBsAg Reactive",
+    "Sodium 139 mmol/L 135-145 info@lab.example.org",   # an OCR line may merge a result with a footer: never dropped
 ])
 def test_ad_02_a_result_line_is_never_administrative(text):
     assert classify_admin_line(text) is None
@@ -54,3 +55,27 @@ def test_ad_04_administrative_lines_are_neither_rows_nor_unread_lines():
                       "Page 1 of 1", "Accreditation Cert. No. FA-1234", "12 Example Road, Fictional Town 560001"])
     tp = parse_lab_text_traced(text)
     assert [t.row.name for t in tp.rows] == ["Hemoglobin"] and tp.unread_count == 0
+
+
+def test_ad_05_interpretive_lines_with_numbers_are_not_results():
+    text = "\n".join(["LDL: Not calculated (TG > 400 mg/dL)", "Unable to calculate (TG > 4.5 mmol/L)",
+                      "Diagnosing Diabetes >= 6.5 %", "Reference: ADA 2026 cut-off 6.5"])
+    tp = parse_lab_text_traced(text)
+    assert not tp.rows and tp.unread_count == 0
+
+
+def test_ad_06_a_result_with_calculated_in_its_name_is_still_read():
+    tp = parse_lab_text_traced("LDL Cholesterol (Calculated)   96   mg/dL   < 100")
+    assert [(t.row.name, t.row.value) for t in tp.rows] == [("LDL Cholesterol (Calculated)", 96.0)]
+
+
+def test_ad_07_invented_row_rule_needs_an_analyte_a_two_sided_range_or_a_unit_with_a_test_like_name():
+    # unknown name, one-sided range, no unit: not a result (an unread line, so a clinician still sees it)
+    tp = parse_lab_text_traced("Foo bar 5 < 10")
+    assert not tp.rows and tp.unread_count == 1
+    # unknown name with a recognised unit, or with a two-sided range, is a row (NR-UNKNOWN-TEST later)
+    assert [t.row.name for t in parse_lab_text_traced("Zeta factor 5 mg/dL").rows] == ["Zeta factor"]
+    assert [t.row.name for t in parse_lab_text_traced("Zeta factor 5 3 - 9").rows] == ["Zeta factor"]
+    # a long prose-like name with a unit is not a test name
+    tp = parse_lab_text_traced("This particular sentence has seven words 5 mg/dL")
+    assert not tp.rows

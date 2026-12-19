@@ -2470,7 +2470,6 @@ def test_a_n9b_a_titre_without_a_printed_cutoff_is_unknown_and_reviewed_never_dr
 # ── N10: interpretive lines ─────────────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T07", "interpretive notes and index lines become rows or unread lines")
 def test_a_n10_interpretive_lines_are_neither_rows_nor_unread_lines(tmp_path):
     lines = [text_line(100, "HBsAg Reactive"), text_line(116, "S/Co 28.4"),
              text_line(140, "LDL: Not calculated (TG > 400 mg/dL)"),
@@ -2559,3 +2558,47 @@ def test_a_n16b_a_printed_h_that_conflicts_with_the_computed_normal_needs_review
     rd = read(write_pdf(tmp_path / "n16b.pdf", [[text_line(100, "HbA1c 5.2 H <5.7 %")]]), "male", 50)
     row = rd.one("hba1c")
     assert row.prelim_flag == "NORMAL" and "NR-FLAG" in rd.codes(row) and row.needs_review
+
+
+# ── P3 T07: completeness invariant (PR-01, plans/P3.md 4.4) ────────────────────────────────────────────────────
+
+def _uncovered_analyte_lines(text, layout=None):
+    """Lines that name an analyte and carry a digit but are neither in a row, nor an unread line, nor administrative,
+    a heading, a column header or interpretive prose."""
+    from app.services.lab_engine import tokenizer as tk
+    from app.services.lab_engine.admin_lines import classify_admin_line, names_analyte
+
+    tp = tk.parse_report_text_traced(text, layout=layout)
+    covered = {i for t in tp.rows for i in t.line_ids} | {i for u in tp.unread for i in u.line_ids}
+    bad = []
+    for i, ln in enumerate(tp.lines):
+        norm = tk.normalize_line(ln)
+        has_number = any(tk._NUMERICISH_RE.match(t.strip("()[],;:%")) for t in tk._tokens(norm))   # not "HbA1c", "T3"
+        if i in covered or not has_number or not names_analyte(ln):
+            continue
+        if tk._word_set(tk._tokens(norm)) & (tk.HEADER_LIKE | tk.STRONG_DEMOGRAPHIC):
+            continue                     # "Thyroid Profile (T3, T4, TSH) 3 tests", "Collected: ..."
+        if (classify_admin_line(ln) or tk._is_section_heading(ln) or tk._is_header_line(ln)
+                or tk._is_prose(tk._tokens(norm)) or tk._tail_is_interpretive(norm, tk._tokens(norm), tk._Ctx())):
+            continue
+        bad.append(ln)
+    return bad
+
+
+@pytest.mark.parametrize("sample", ["D043", "D071", "D203"])
+def test_pr_01_every_line_naming_an_analyte_with_a_digit_is_a_row_or_an_unread_line(sample, monkeypatch):
+    import pathlib
+
+    from app.services import ocr_service
+    from app.services.preprocessor import run_ocr_with_layout
+
+    monkeypatch.setattr(ocr_service, "ocr_image", lambda image: [])
+    path = pathlib.Path(__file__).parent / "fixtures" / "eval_golden" / f"{sample}.native.pdf"
+    out, layout = run_ocr_with_layout(str(path))
+    assert _uncovered_analyte_lines(out.raw_text, layout) == []
+
+
+def test_pr_01_hand_built_lines_never_vanish_silently():
+    text = "\n".join(["Haemoglobin 14.2 g/dL 13.0 - 17.0", "Serum Potassium see note 4.2x", "Glucose Fasting ?? 92 %%",
+                      "Sodium - 139 (repeat) mmol/L", "Phone: 0422-2345678"])
+    assert _uncovered_analyte_lines(text) == []

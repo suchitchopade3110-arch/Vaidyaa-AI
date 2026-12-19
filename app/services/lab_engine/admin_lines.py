@@ -32,6 +32,7 @@ _ADDRESS_WORDS = re.compile(
 _PIN_LABEL = re.compile(r"(?i)\b(?:pin(?:code)?|zip(?:\s*code)?|post\s*code|postal\s*code)\b\s*[:\-]?\s*\d")
 _PIN_END = re.compile(r"(?<![\d.])\d{5,6}\s*$|\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\s*$")
 _STATE_ZIP = re.compile(r",\s*[A-Z]{2}\s+\d{5}(?:-\d{4})?\s*$")
+_STATE_ZIP_ANY = re.compile(r",\s*[A-Z]{2}\s+\d{5}(?:-\d{4})?")
 _US_CITY = re.compile(r"^[A-Za-z .'-]+,\s*[A-Z]{2}\s+\d{5}(?:-\d{4})?$")
 _EMAIL = re.compile(r"\S+@\S+\.\S+")
 _URL = re.compile(r"(?i)\bwww\.\S+|https?://\S+|\b\S+\.(?:com|org|net|in|co\.uk)\b")
@@ -40,7 +41,7 @@ _SIGNATURE = re.compile(
     r"|\bend\s+of\s+(?:the\s+)?report\b|\bauthori[sz]ed\s+signator\w*|\btechnologist\b|\bconsultant\b|^\s*dr\.?\s+\w+"
     r"|\bM\.?D\.?\b.*\bpatholog")
 _DEMOGRAPHIC = re.compile(
-    r"(?i)^\s*(?:patient(?:\s*(?:name|id|no\.?))?|name|age(?:\s*/\s*(?:sex|gender))?|sex(?:\s*/\s*age)?|gender|"
+    r"(?i)^\s*(?:ward(?:\s*/\s*bed)?|bed|patient(?:\s*(?:name|id|no\.?))?|name|age(?:\s*/\s*(?:sex|gender))?|sex(?:\s*/\s*age)?|gender|"
     r"uhid|mrn|lab\s*(?:no|id|number)|sample\s*(?:id|no|number|collected|received)|sid|collected(?:\s*(?:on|at|date))?|"
     r"reported(?:\s*(?:on|at|date))?|received(?:\s*(?:on|at|date))?|referred\s*by|ref(?:\.|erred)?\s*(?:by|doctor)|"
     r"registered(?:\s*(?:on|at))?|printed(?:\s*(?:on|at))?|dob|date\s*of\s*birth|barcode|accession(?:\s*no)?|"
@@ -48,6 +49,11 @@ _DEMOGRAPHIC = re.compile(
     r"order\s*(?:id|no|date))\b\s*[:/\-]")
 _INDEX = re.compile(r"(?i)^\s*(?:s\s*/\s*co|cut[\s-]*off\s*index|coi)\b")
 _UNITISH = re.compile(r"(?i)\b(?:mg|g|ng|pg|ug|µg|iu|u|mmol|mol|meq|mm|ml|dl|l|fl|%|cells?|hpf|lpf|cumm|mmhg)\s*/")
+
+
+def names_analyte(text: str) -> bool:
+    """Does any 1-4 word window of the line name a registry analyte?"""
+    return _has_analyte(text)
 
 
 def _has_analyte(text: str, ignore: tuple[str, ...] = ()) -> bool:
@@ -85,7 +91,8 @@ def classify_admin_line(text: str, *, region: str = "body") -> Optional[str]:
             return "tollfree" if _TOLLFREE.search(t) else "phone"
     if _STATE_ZIP.search(t):
         return "address"                       # "Springfield, CA 69261": a state code is not calcium
-    if _has_analyte(t):
+    # a state code and ZIP inside a longer line ("..., Riverton, CA 56186 | info@lab.example.org") is not calcium either
+    if _has_analyte(_STATE_ZIP_ANY.sub(" ", t)):
         return None
     if _TOLLFREE.search(t):
         return "tollfree"

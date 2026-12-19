@@ -84,4 +84,5 @@ and may need re-fetching (`HF_HUB_OFFLINE=0`, see DECISIONS).
 | T04 visual lines for native and OCR pages | done: dev native E1-equivalent 4214 correct / 301 omissions (done-when >= 4100 / <= 400); M11 native p95 12.4 s |
 | T05 table model | done: dev native 5382 correct (>= 5300), M1 4.28 % |
 | T06 column cross-check | done: dev NR-COLUMN 1.4 % of pairs (<= 2 %) |
-| T07 admin/interpretive/invented-row/completeness | in progress |
+| T07 admin/interpretive/invented-row/completeness | done (safety done-whens met; uncovered omissions 3.5 % vs 0.5 % recorded: G04 forms, G10 titres) |
+| Iteration 1 ratchet | passed and moved forward (see DECISIONS T07) |

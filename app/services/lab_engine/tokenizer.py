@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Dict, List, Optional, Tuple
 
-from .admin_lines import classify_admin_line
+from .admin_lines import classify_admin_line, names_analyte
 from .models import ParsedRow, RangeOption
 from .units import NUM_RE, fmt_num, is_unit_token, parse_number
 
@@ -287,12 +287,21 @@ def _strip_serial(tokens: List[str]) -> List[str]:
     return tokens
 
 
+# interpretive phrases that carry numbers but are not results (P3 FR-2.7): "Not calculated (TG > 400 mg/dL)",
+# "Unable to calculate", "Diagnosing Diabetes >= 6.5 %", "cut-off index", "Reference: ADA"
+_PROSE_PHRASE = re.compile(
+    r"(?i)\b(?:not|unable\s+to|cannot|can't|unable)\s+(?:be\s+)?calculat|\bdiagnos(?:ing|tic\s+criteria)\b"
+    r"|\bcut[\s-]*off\s+index\b|\bs\s*/\s*co\b|\breference\s*:\s*ada\b|\binterpretation\s*:")
+
+
 def _is_prose(tokens: List[str]) -> bool:
     words = [re.sub(r"[^a-z]", "", t.lower()) for t in tokens]
     words = [w for w in words if w]
     if not words:
         return False
     if words[0] in PROSE_START:
+        return True
+    if _PROSE_PHRASE.search(" ".join(tokens)):
         return True
     return any(w in PROSE_WORDS for w in words)
 
@@ -1138,11 +1147,16 @@ def _parse_internal_inner(line: str, ctx: _Ctx, depth: int = 0) -> _Line:
     # ---- administrative lines ------------------------------------------------------------------------
     if _is_demographic(name_tokens) and tail.unit is None and bracket_unit is None and text_value is None and not _known_name(name_tokens):
         return dropped(extra, tail.unread)
-    # a row with neither unit nor range must be a known analyte (prevents ids/pages becoming results)
-    if tail.unit is None and bracket_unit is None and not tail.options and text_value is None and found.result_range is None:
+    # a row must be a known analyte, or carry a two-sided range, or carry a recognised unit with a name that reads
+    # like a test name (P3 FR-2.7 invented-row rule): ids, page numbers, addresses and interpretive notes that
+    # happen to hold a number never become results
+    if text_value is None and found.result_range is None:
         from .analytes import match_analyte  # local import: analytes imports nothing from here
 
-        if match_analyte(name) is None:
+        has_unit = tail.unit is not None or bracket_unit is not None
+        two_sided = any(o.lo is not None and o.hi is not None for o in tail.options)
+        name_ok = len(name.split()) <= 6 and not _is_prose(name_tokens)
+        if match_analyte(name) is None and not two_sided and not (has_unit and name_ok):
             return dropped(extra, tail.unread + (1 if _result_like(norm, tokens) else 0))
 
     warnings: List[str] = []
@@ -1318,6 +1332,16 @@ def _table_plan(lines: List[str], layout: object) -> Optional[list]:
     return table.plan(lines, tl)
 
 
+def _is_ocr_line(layout: object, ids: Tuple[int, ...]) -> bool:
+    """Is this line from an OCR page? There any digit on an analyte line keeps it a row or an unread line (OCR splits
+    and merges lines; a missed result must stay visible); on a native page only a number does."""
+    phys = getattr(layout, "physical", None)
+    if not phys or not ids or ids[0] >= len(phys):
+        return False
+    page = layout.page(phys[ids[0]].page) if phys[ids[0]].page is not None else None
+    return page is not None and page.method == "ocr"
+
+
 def parse_lab_text_traced(text: str, decimal_comma: bool = False, layout: object = None) -> TracedParse:
     """``parse_lab_text_ex`` that also says which physical lines every row, and every unread part, came from.
 
@@ -1393,6 +1417,15 @@ def parse_lab_text_traced(text: str, decimal_comma: bool = False, layout: object
             if res.kind != "interp":
                 last = None
                 last_tr = None
+            if (not res.unread and res.kind not in ("interp", "prose")
+                    and (any(_NUMERICISH_RE.match(t.strip("()[],;:%")) for t in _tokens(normalize_line(ln)))
+                         or _is_ocr_line(layout, ids))
+                    and not _is_section_heading(ln) and names_analyte(ln)
+                    and not (_word_set(_tokens(normalize_line(ln))) & (HEADER_LIKE | STRONG_DEMOGRAPHIC))):
+                # completeness (P3 4.4): a line that names an analyte and carries a digit is a row or an unread
+                # line, never silently dropped
+                out.unread_count += 1
+                out.unread.append(UnreadLine(ids, ln, 1, None))
             if _is_section_heading(ln):
                 ctx.section = normalize_line(ln).lower()
                 if plan is not None:
