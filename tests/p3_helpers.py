@@ -18,6 +18,11 @@ from typing import Any, Iterable, Optional, Sequence
 
 import pytest
 
+# imported now, while ``tools`` is still this repository's package: PaddleOCR puts its own ``tools`` package first on
+# sys.path the first time a test runs real OCR, after which ``tools.eval`` can no longer be imported in a run that
+# did not import it at collection time
+import tools.eval.adapters.base  # noqa: E402,F401
+
 A4 = (595.0, 842.0)
 A4_LANDSCAPE = (842.0, 595.0)
 LETTER = (612.0, 792.0)

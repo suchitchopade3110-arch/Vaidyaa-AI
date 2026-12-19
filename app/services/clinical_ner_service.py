@@ -230,14 +230,18 @@ def _extract_urine_entities_regex(text: str) -> dict[str, Any]:
     lowered = text.lower()
 
     def value_for(label: str) -> str:
+        # a label is the START of a line ("Ph: 0422-2345678" is a telephone number, not a urine pH: P3 T09, FR-2.9)
         patterns = [
-            rf"{label}\s*[:\-]?\s*([a-z0-9.+/\- ]+)",
-            rf"{label.replace('_', ' ')}\s*[:\-]?\s*([a-z0-9.+/\- ]+)",
+            rf"(?m)^[ \t]*{label}\b[ \t]*[:\-]?[ \t]*([a-z0-9.+/\- ]+)",
+            rf"(?m)^[ \t]*{label.replace('_', ' ')}\b[ \t]*[:\-]?[ \t]*([a-z0-9.+/\- ]+)",
         ]
         for pattern in patterns:
             match = re.search(pattern, lowered)
             if match:
-                return match.group(1).split(",")[0].split(";")[0].strip()
+                value = match.group(1).split(",")[0].split(";")[0].strip()
+                if label == "ph" and not re.fullmatch(r"\d{1,2}(?:\.\d+)?", value):
+                    continue                  # a pH is one number (3-10); anything else on a "pH" line is not a pH
+                return value
         return ""
 
     def flag(value: str, normal_values: tuple[str, ...] = ("negative", "absent", "normal", "trace")) -> str:

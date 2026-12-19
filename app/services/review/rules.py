@@ -71,8 +71,8 @@ CRITICAL_REASON = "Looks critical — please verify"
 
 PRIORITY = (
     "NR-CRITICAL", "NR-UNREAD", "NR-MULTI", "NR-UNIT", "NR-RANGE10", "NR-MARKED", "NR-FLAG", "NR-OCR",
-    "NR-SPECIMEN", "NR-UNKNOWN-TEST", "NR-NORANGE", "NR-COLUMN", "NR-REASSEMBLED", "NR-LEGACY-URINE", "NR-INVALID",
-    "NR-QUAL", "NR-NOLOCATE", "NR-WARNING", "NR-UNKNOWN",
+    "NR-SPECIMEN", "NR-UNKNOWN-TEST", "NR-NORANGE", "NR-COLUMN", "NR-REASSEMBLED", "NR-INVALID",
+    "NR-QUAL", "NR-TITRE", "NR-NOLOCATE", "NR-WARNING", "NR-UNKNOWN",
 )
 
 _NUMERIC_TYPES = ("numeric", "qualified", "unit_mismatch")
@@ -82,8 +82,8 @@ _NUMERIC_TYPES = ("numeric", "qualified", "unit_mismatch")
 class RowContext:
     """What the extractor knows about a row besides the engine's verdict."""
 
-    origin: str = "text"                       # text | ocr | column | csv | manual | legacy_urine
-    ocr_min_conf: Optional[float] = None       # minimum token confidence of an OCR-read row (or OCR-located legacy row)
+    origin: str = "text"                       # text | ocr | column | csv | manual
+    ocr_min_conf: Optional[float] = None       # minimum token confidence of an OCR-read row
     line_count: int = 1                        # physical lines the row was built from
     located: bool = True                       # source_bbox found
     warnings: Sequence[str] = field(default_factory=tuple)   # engine warnings attributed to this row
@@ -215,7 +215,7 @@ def review_verdict(r: ScoredRow, ctx: Optional[RowContext] = None) -> ReviewVerd
     if p.printed_flag and r.discrepancy:
         found["NR-FLAG"] = "Printed flag disagrees with the range"
 
-    if ctx.origin in ("ocr", "legacy_urine") and ctx.ocr_min_conf is not None and ctx.ocr_min_conf < OCR_CONFIDENCE_THRESHOLD:
+    if ctx.origin == "ocr" and ctx.ocr_min_conf is not None and ctx.ocr_min_conf < OCR_CONFIDENCE_THRESHOLD:
         found["NR-OCR"] = "Hard to read on the scan — check it against the page"
 
     if p.specimen == "unknown":
@@ -237,18 +237,18 @@ def review_verdict(r: ScoredRow, ctx: Optional[RowContext] = None) -> ReviewVerd
     if ctx.line_count >= 2:
         # any origin (FR-1.3): an OCR row is rebuilt from separate line groups exactly as a native one is from cells
         found["NR-REASSEMBLED"] = "Rebuilt from separate cells — check the values belong together"
-    if ctx.origin == "legacy_urine":
-        found["NR-LEGACY-URINE"] = "Read by the urinalysis reader — please verify"
 
     if r.value_type == "invalid":
         found["NR-INVALID"] = "Value is not possible — check it"
     if r.value_type == "qualitative" and r.flag == "UNKNOWN":
         found["NR-QUAL"] = "Result word not understood"
+    if r.value_type == "titre" and r.flag == "UNKNOWN":
+        found["NR-TITRE"] = "Titre without a printed cut-off — check it against the report"
 
     if ctx.origin not in ("csv", "manual") and not ctx.located:
         found["NR-NOLOCATE"] = "Could not find this on the page — check the source"
 
-    explained = {"NR-INVALID", "NR-NORANGE", "NR-MULTI", "NR-QUAL", "NR-CRITICAL", "NR-FLAG", "NR-UNIT"} & set(found)
+    explained = {"NR-INVALID", "NR-NORANGE", "NR-MULTI", "NR-QUAL", "NR-TITRE", "NR-CRITICAL", "NR-FLAG", "NR-UNIT"} & set(found)
     warns = [w for w in [*p.warnings, *ctx.warnings] if w]
     if warns and not explained:
         text = warns[0].split(":", 1)[1].strip() if ":" in warns[0] else warns[0]
@@ -267,6 +267,6 @@ def compute_confidence(origin: str, *, line_count: int = 1, min_token_conf: Opti
         return 1.0
     if origin == "column":
         return 0.85 if min_token_conf is None else float(min_token_conf)
-    if origin in ("ocr", "legacy_urine"):
+    if origin == "ocr":
         return float(min_token_conf) if min_token_conf is not None else 0.5
     return 1.0 if line_count < 2 else 0.85

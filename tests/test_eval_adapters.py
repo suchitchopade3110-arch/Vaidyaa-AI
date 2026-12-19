@@ -263,9 +263,10 @@ def test_ha02_fidelity_with_run_report_pipeline(ext, no_ocr_boxes, tmp_path, fam
     render.native_pdf(rep, path)
     assert rep.n_pages == pages
     res = _assert_fidelity(ext, path, pt.input_sex, pt.input_age, rep.n_pages)
-    if family == "G08" and index == 1:  # blood + urine routine: the legacy urine rows are appended (merged branch)
+    if family == "G08" and index == 1:  # blood + urine routine: P3 T09 (FR-2.9) every row is an engine row
         origins = {r.origin for r in res.extracted}
-        assert origins <= {"text", "column", "legacy_urine"} and {"text", "legacy_urine"} <= origins
+        assert origins <= {"text", "column"} and "text" in origins
+        assert any(r.specimen == "urine" for r in res.extracted)
 
 
 GOLDEN = REPO / "tests" / "fixtures" / "eval_golden"
@@ -321,11 +322,10 @@ def test_ha03_hermetic_env_and_fast_urine_report(monkeypatch, no_ocr_boxes, tmp_
     assert all(s[4] is v0mod._groq_disabled and s[5] is v0mod._no_urinalysis_kb and s[6] is None for s in seen)
     assert sleeps == []  # no retry back-off (2 s + 4 s without the stub)
     assert elapsed < 2.0, elapsed
-    # the urinalysis branch ran: legacy rows replace the engine rows (the pre-P2 branch rule is kept), and the
-    # legacy reader only proposes: each of its rows is for the clinician to check
+    # P3 T09 (FR-2.9): the urine rows are the engine's own rows read from the page, no legacy reader rows
     assert res.status == "ok" and res.rows and res.unread_lines == []
-    assert all(r.origin == "legacy_urine" and r.specimen == "urine" and r.needs_review
-               and "NR-LEGACY-URINE" in _codes(r) for r in res.rows)
+    assert all(r.origin == "text" and r.specimen == "urine" for r in res.rows)
+    assert not [r for r in res.rows if "NR-LEGACY-URINE" in _codes(r)]
     by_name = {r.name_raw.lower(): r for r in res.rows}
     for name in ("protein", "glucose", "ketones", "nitrite", "leukocyte esterase"):
         # Nil / Negative is NEGATIVE under the clinical rules (CL-29)

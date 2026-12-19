@@ -83,7 +83,7 @@ def _build_row(scored: ScoredRow, *, origin: str, line_ids: tuple[int, ...], geo
     p = scored.parsed
     lo, hi = _effective_range(p, sex)
     # a column-read row on an OCR page keeps the OCR reading confidence (it is not more certain than the OCR)
-    ocr_conf = geometry.confidence if (origin in ("ocr", "legacy_urine") or (origin == "column" and ocr_page)) else None
+    ocr_conf = geometry.confidence if (origin == "ocr" or (origin == "column" and ocr_page)) else None
     conf = (confidence_override if confidence_override is not None
             else compute_confidence(origin, line_count=max(1, len(line_ids)), min_token_conf=ocr_conf))
     ctx = RowContext(origin=origin, ocr_min_conf=ocr_conf, line_count=max(1, len(line_ids)), located=located,
@@ -130,34 +130,6 @@ def _csv_source(ids: tuple[int, ...], file_lines: list[str], text_lines: list[st
     else:
         picked = [text_lines[i] for i in ids if 0 <= i < len(text_lines)]
     return " | ".join(picked) or None
-
-
-def _legacy_rows(raw_text: str, layout: DocumentLayout, file_kind: str, sex: Optional[str],
-                 age: Optional[int], shown: list[ScoredRow], has_blood: bool, _pl: Any) -> list[RowData]:
-    """Legacy urinalysis rows under today's branch rule (see module docstring of urine.py)."""
-    from app.services.review import urine
-
-    parsed = urine.legacy_rows(raw_text)
-    if not parsed:
-        return []
-    seen = {_pl._lab_name_key(r.display_name) for r in shown} if has_blood else set()
-    parsed = [p for p in parsed if _pl._lab_name_key(p.name) not in seen]
-    if not parsed:
-        return []
-    analysis = _pl.analyze_lab_rows(parsed, sex, age)
-    out: list[RowData] = []
-    for scored in analysis.rows:
-        p = scored.parsed
-        needles = [p.name.split()[0]] if p.name.split() else []
-        val = p.text_value or (f"{p.value:g}" if p.value is not None else "")
-        phys = layout.find_line(*needles, val) if (needles and val and file_kind != "csv") else None
-        geometry = (layout.locate([phys.id]) if phys is not None else RowGeometry(None, None, "", None))
-        located = geometry.bbox is not None or file_kind == "csv"
-        row = _build_row(scored, origin="legacy_urine", line_ids=(), geometry=geometry,
-                         source_text=geometry.source_text or None, located=located, sex=sex,
-                         all_warnings=analysis.warnings)
-        out.append(row)
-    return out
 
 
 def extract_report(file_path: str, report_type: str = "lab", sex: Optional[str] = None,
@@ -266,13 +238,6 @@ def _extract(file_path: str, report_type: str, sex_in: Any, age_in: Any, file_ki
     items.sort(key=lambda kv: kv[0])
     rows = [r for _, r in items]
 
-    # --- legacy urinalysis rows under today's branch rule -----------------------------------------------------
-    has_blood = any(_pl._is_blood_row(r) for r in analysis.rows)
-    legacy = _legacy_rows(raw_text, layout, file_kind, analysis.sex_used, analysis.age_used, analysis.rows,
-                          has_blood, _pl)
-    if legacy and not has_blood:
-        rows = [r for r in rows if r.kind == "unread_line"]       # legacy rows replace the engine's rows
-    rows = rows + legacy
     for i, r in enumerate(rows):
         r.row_index = i
     out.rows = rows

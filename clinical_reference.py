@@ -199,7 +199,7 @@ CRITICAL_THRESHOLDS: List[Dict[str, Any]] = [
     {"test": "creatinine", "direction": "above", "value": 10.0, "message": "Renal failure - dialysis likely required", "priority": 1},
     {"test": "troponin i", "direction": "above", "value": 0.04, "message": "Myocardial infarction - EMERGENCY", "priority": 1},
     {"test": "troponin t", "direction": "above", "value": 0.01, "message": "Myocardial injury - cardiac emergency", "priority": 1},
-    {"test": "inr", "direction": "above", "value": 3.0, "message": "Severe bleeding risk - medication overdose", "priority": 1},
+    {"test": "inr", "direction": "above", "value": 4.5, "message": "Severe bleeding risk - medication overdose", "priority": 1},   # P3 T09: was 3.0, a therapeutic INR (2.5-3.5)
     {"test": "triglycerides", "direction": "above", "value": 500, "message": "Pancreatitis risk - immediate intervention", "priority": 1},
     {"test": "cd4", "direction": "below", "value": 200, "message": "Advanced HIV Disease - opportunistic infection risk", "priority": 1},
     {"test": "apri", "direction": "above", "value": 2.0, "message": "Cirrhosis likely (APRI score) - hepatology referral", "priority": 2},

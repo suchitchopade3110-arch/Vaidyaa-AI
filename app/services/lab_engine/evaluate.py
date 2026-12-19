@@ -15,9 +15,10 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from .analytes import REGISTRY, Analyte, canon_tokens, match_analyte
+from .analytes import REGISTRY, Analyte, canon_tokens, match_analyte, specimen_variant_of
 from .models import NON_ANOMALY_FLAGS, LabAnalysis, ParsedRow, ScoredRow
-from .tokenizer import qualitative_class
+from .specimen_words import specimen_from_section
+from .tokenizer import parse_range_text, qualitative_class, titre_cutoff_in, titre_denominator
 from .units import canonical_critical, fmt_num, resolve_unit, unit_key, units_equivalent
 
 _PRINTED_DIR = {"H": "HIGH", "HH": "HIGH", "L": "LOW", "LL": "LOW"}
@@ -253,7 +254,7 @@ _URINE_MICROSCOPY_REMAP = {"rbc": "urine_rbc", "wbc": "urine_pus_cells"}
 # S5 floor (plans/P2.md 7.3): a row whose specimen is not blood is never scored against a blood analyte's registry
 # range or critical limits. Specimen None / "serum" / "unknown" leaves behaviour unchanged.
 NON_BLOOD_SPECIMENS = frozenset({"urine", "csf", "fluid", "other"})
-_NON_BLOOD_KEYS = {"specific_gravity", "urine_ph"}
+_NON_BLOOD_KEYS = {"specific_gravity", "urine_ph", "microalbumin", "microalbumin_creatinine"}
 
 
 def is_blood_analyte_key(key: Optional[str]) -> bool:
@@ -271,7 +272,105 @@ def apply_specimen_floor(p: ParsedRow, analyte: Optional[Analyte]) -> Tuple[Opti
     if is_blood_analyte_key(analyte.key):
         return None, f"specimen {spec}: blood reference ranges and critical limits not applied"
     return analyte, ""
+
+
+def resolve_analyte(p: ParsedRow) -> Optional[Analyte]:
+    """The registry analyte of a row: the name, read for the row's specimen (a urine / CSF row resolves to the
+    urine / CSF variant of a blood analyte when one exists), before the S5 floor."""
+    specimen = p.specimen
+    if specimen is None:
+        # no specimen assigned (the engine called directly): a urine / CSF section heading is still evidence (S5)
+        from_section = specimen_from_section(p.section)
+        specimen = from_section if from_section in ("urine", "csf") else None
+    analyte = match_analyte(p.name, specimen)
+    if analyte is not None and specimen in ("urine", "csf") and not analyte.specimen:
+        variant = specimen_variant_of(analyte, specimen)
+        if variant is not None:
+            analyte = variant
+    return analyte
+
+
 _NEGATIVE_OK_NAME = re.compile(r"excess|deficit|delta|change|differ|gap|balance|slope|score|index|variation|shift|z-?score", re.I)
+
+
+# ── text results: qualitative words, titres, identity information (P3 T09) ──────────────────────────────────
+
+_MICROSCOPY_COUNTS = frozenset({"urine_rbc", "urine_pus_cells", "urine_epithelial"})
+_NIL_WORDS = frozenset({"nil", "absent", "none", "not seen"})
+_NORMAL_RESULT_WORDS = frozenset({"normal", "wnl", "within normal limits"})
+
+
+def _text_key(analyte: Optional[Analyte]) -> Optional[str]:
+    """The key a text-valued row carries: the qualitative / titre / info analytes and the urine and CSF analytes.
+    A blood numeric analyte given a word ("Glucose Nil" with no specimen) stays without a key, as before."""
+    if analyte is None:
+        return None
+    if analyte.kind != "numeric" or analyte.specimen or analyte.key.startswith(("urine_", "csf_")):
+        return analyte.key
+    return None
+
+
+def _score_text_row(p: ParsedRow, name: str, warnings: List[str]) -> ScoredRow:
+    text = str(p.text_value)
+    analyte, _floor = apply_specimen_floor(p, resolve_analyte(p))
+    key = _text_key(analyte)
+    kind = analyte.kind if analyte is not None else None
+    low = re.sub(r"\s+", " ", text.strip().lower())
+    ref_text = p.ref_text or "--"
+    lo = hi = None
+    range_source = "none"
+    value_type = "qualitative"
+    unit = ""
+
+    titre = titre_denominator(text)           # always from the result text: a clinician's edit changes it
+    if titre is not None:
+        # a titre (1:N) is POSITIVE at or above the cut-off printed on the report, NEGATIVE below; with no printed
+        # cut-off there is nothing to compare it with: UNKNOWN, reviewed, never dropped (FR-2.6)
+        value_type = "titre"
+        cutoff = titre_cutoff_in(p.ref_text or "") or p.titre_cutoff
+        if cutoff is None:
+            flag = "UNKNOWN"
+            warnings.append(f"{name}: titre {text} without a printed cut-off; not assessed")
+        else:
+            flag = "POSITIVE" if titre >= cutoff else "NEGATIVE"
+            ref_text = p.ref_text or f">= 1:{cutoff}"
+    elif kind == "info":
+        flag, value_type = "INFO", "informational"
+    elif analyte is not None and analyte.key in _MICROSCOPY_COUNTS and low in _NIL_WORDS:
+        # "Nil" is a count of 0 per field: judged against the printed range, else the registry range
+        lo, hi, strict_lo, strict_hi = p.ref_low, p.ref_high, p.ref_strict_low, p.ref_strict_high
+        if lo is None and hi is None and p.ref_text:
+            printed = parse_range_text(p.ref_text)
+            if printed and not printed["sex_ranges"]:
+                lo, hi, strict_lo, strict_hi = printed["lo"], printed["hi"], printed["strict_lo"], printed["strict_hi"]
+        range_source = "report" if (lo is not None or hi is not None) else "none"
+        if range_source == "none":
+            rng, _why = analyte.registry_range(None, None)
+            if rng is not None:
+                lo, hi, range_source = rng[0], rng[1], "registry"
+        flag = _compare(0.0, None, lo, hi, strict_lo, strict_hi)
+        unit = (p.unit or "").strip() or analyte.unit
+    else:
+        cls = qualitative_class(text)
+        if cls is None and kind == "qualitative" and low in _NORMAL_RESULT_WORDS:
+            cls = "NEGATIVE"
+        flag = cls or "UNKNOWN"
+        if kind == "qualitative":
+            pass                                 # a registry qualitative analyte: Positive / Reactive is abnormal
+        elif cls == "POSITIVE" and not _positive_is_abnormal(name, text):
+            flag, value_type = "INFO", "informational"
+        elif cls == "NEGATIVE" and _INFO_ONLY_PHRASES.search(name.lower()) and not (
+                set(re.findall(r"[a-z0-9]+", name.lower())) & _POSITIVE_ABNORMAL - {"blood"}):
+            flag, value_type = "INFO", "informational"
+        if flag == "UNKNOWN":
+            warnings.append(f"{name}: qualitative result '{text}' not understood")
+    row = ScoredRow(parsed=p, analyte_key=key, display_name=name, value=None, unit=unit, note="", ref_low=lo,
+                    ref_high=hi, range_source=range_source, flag=flag, value_type=value_type,
+                    reference_text=ref_text, text_value=p.text_value)
+    row.severity, _ = _severity(flag, None, lo, hi, True)
+    if flag == "POSITIVE" and low in ("trace", "+"):
+        row.severity = "MODERATE"
+    return row
 
 
 # ── scoring one row ──────────────────────────────────────────────────────────
@@ -286,7 +385,7 @@ def _unknown_row(p: ParsedRow, analyte: Optional[Analyte], value, unit, lo, hi, 
 
 def _ambiguous_row(p: ParsedRow, warnings: List[str]) -> ScoredRow:
     """Several bare numbers before the unit and nothing that says which is the current result."""
-    analyte, _ = apply_specimen_floor(p, match_analyte(p.name))
+    analyte, _ = apply_specimen_floor(p, resolve_analyte(p))
     msg = f"{p.name}: {p.ambiguity}; not scored"
     hits = []
     for cand in p.candidates or []:
@@ -319,29 +418,13 @@ def _score_row(p: ParsedRow, sex: Optional[str], age: Optional[int], warnings: L
     if p.value is None and p.candidates:
         return _ambiguous_row(p, warnings)
 
-    # ---- qualitative result -------------------------------------------------
+    # ---- qualitative, titre and identity results ------------------------------------------------------
     if p.value is None:
         if p.text_value is None:
             return None
-        cls = qualitative_class(p.text_value)
-        flag = cls or "UNKNOWN"
-        value_type = "qualitative"
-        if cls == "POSITIVE" and not _positive_is_abnormal(name, p.text_value):
-            flag, value_type = "INFO", "informational"
-        elif cls == "NEGATIVE" and _INFO_ONLY_PHRASES.search(name.lower()) and not (
-                set(re.findall(r"[a-z0-9]+", name.lower())) & _POSITIVE_ABNORMAL - {"blood"}):
-            flag, value_type = "INFO", "informational"
-        row = ScoredRow(parsed=p, analyte_key=None, display_name=name, value=None, unit="", note="",
-                        ref_low=None, ref_high=None, range_source="none", flag=flag, value_type=value_type,
-                        reference_text=p.ref_text or "--", text_value=p.text_value)
-        if flag == "UNKNOWN":
-            warnings.append(f"{name}: qualitative result '{p.text_value}' not understood")
-        row.severity, _ = _severity(flag, None, None, None, True)
-        if flag == "POSITIVE" and p.text_value.strip().lower() in ("trace", "+"):
-            row.severity = "MODERATE"
-        return row
+        return _score_text_row(p, name, warnings)
 
-    analyte = match_analyte(name)
+    analyte = resolve_analyte(p)
     microscopy_unit = unit_key(p.unit) in ("/hpf", "/lpf") or p.result_range is not None
     if analyte is not None and microscopy_unit and analyte.key in _URINE_MICROSCOPY_REMAP:
         # "RBC 2-3 /hpf", "WBC 5 /hpf" in a urine routine are urine microscopy counts, not the blood count
@@ -428,7 +511,8 @@ def _score_row(p: ParsedRow, sex: Optional[str], age: Optional[int], warnings: L
     fn = None
     value_c = value
     criticals_ok = True
-    if analyte is not None:
+    info_only = analyte is not None and analyte.kind == "info"      # a number that only describes (CSF differential)
+    if analyte is not None and not info_only:
         res = resolve_unit(analyte, p.unit, value, lo, hi)
         if not res.ok:
             same_unit_range = has_printed and (not p.ref_unit or unit_key(p.ref_unit) == unit_key(p.unit))
@@ -487,7 +571,7 @@ def _score_row(p: ParsedRow, sex: Optional[str], age: Optional[int], warnings: L
             range_source = "registry"
             if printed_range_unusable:
                 notes.append("printed range not applicable; registry range used")
-        else:
+        elif not info_only:
             warnings.append(f"{name}: no reference range ({reason})")
     else:
         warnings.append(f"{name}: no reference range (not in reference table)")
@@ -495,6 +579,12 @@ def _score_row(p: ParsedRow, sex: Optional[str], age: Optional[int], warnings: L
     # ---- flag ---------------------------------------------------------------
     flag = _compare(value_c, qualifier, lo, hi, strict_lo, strict_hi)
     critical: Optional[Dict[str, Any]] = None
+    if info_only:
+        # described, never judged: a CSF differential has no blood range (S5) and no limit
+        return ScoredRow(parsed=p, analyte_key=analyte.key, display_name=name, value=value_c, unit=unit_out,
+                         note="; ".join(n for n in notes if n), ref_low=lo, ref_high=hi,
+                         range_source="report" if has_printed else "none", flag="INFO", value_type="informational",
+                         reference_text=p.ref_text or "--", qualifier=qualifier)
     if analyte is not None and criticals_ok:
         hit = _critical_hit(analyte, value_c, qualifier)
         if hit is not None and range_source == "report" and not qualifier \

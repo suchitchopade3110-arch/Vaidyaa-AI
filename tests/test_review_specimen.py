@@ -90,16 +90,21 @@ def test_floor_urine_sodium_38_is_not_hyponatraemia():
     blood = _analyse(dataclasses.replace(scored, specimen=None))
     assert blood.flag != "NORMAL"                                    # scored as serum sodium 38 it is alarming
     s = _analyse(row)
-    assert s.analyte_key is None
+    assert s.analyte_key == "urine_sodium"                           # P3 T09: the urine analyte, not the serum one
     assert not s.flag.startswith("CRITICAL") and s.critical is None
-    assert "blood reference ranges and critical limits not applied" in s.note
+    # an analyte with no urine variant is still floored (S5): a body-fluid sodium has none
+    fluid = _analyse(dataclasses.replace(row, specimen="fluid"))
+    assert fluid.analyte_key is None and "blood reference ranges and critical limits not applied" in fluid.note
+    assert not fluid.flag.startswith("CRITICAL") and fluid.critical is None
 
 
 def test_floor_csf_glucose_low_not_critical():
     base = ParsedRow(name="Glucose", value=28.0, unit="mg/dL", ref_low=40.0, ref_high=70.0, ref_text="40 - 70")
     assert _analyse(dataclasses.replace(base, specimen=None)).flag == "CRITICAL_LOW"   # serum 28 mg/dL is critical
     csf = _analyse(dataclasses.replace(base, specimen="csf"))
-    assert csf.flag == "LOW" and csf.analyte_key is None
+    assert csf.flag == "LOW" and csf.analyte_key == "csf_glucose"      # P3 T09: the CSF analyte
+    fluid = _analyse(dataclasses.replace(base, specimen="fluid"))
+    assert fluid.flag == "LOW" and fluid.analyte_key is None            # no variant for another body fluid: floored
 
 
 def test_floor_serum_potassium_still_critical():

@@ -106,12 +106,29 @@ def golden_texts():
         mp.undo()
 
 
+def _p3(rows, old_rows):
+    """The rows as the pre-P2 reader saw them. P3 T09 added reading (descriptive and titre rows, a urine panel's
+    sub-heading keeps its specimen panel in ``section``, ``titre`` fields): those are normalised away or, for rows the
+    old reader never produced, dropped, so the comparison keeps pinning that tracing changes nothing the old reader
+    read."""
+    import dataclasses
+
+    old_keys = {(r.name, r.text_value, r.value) for r in old_rows}
+    kept = [r for r in rows if (r.name, r.text_value, r.value) in old_keys or r.value is not None
+            or (r.text_value is not None and tk.titre_denominator(r.text_value) is None and r.name.lower() not in
+                ("colour", "color", "appearance", "crystals", "urobilinogen", "blood group"))]
+    return [dataclasses.replace(r, section="", titre=None, titre_cutoff=None) for r in kept]
+
+
 def test_tk01_traced_equals_pre_p2_on_fixtures():
     assert FIXTURES, "fixtures missing"
     for name, text in _texts():
         old_rows, old_unread = _old_parse_lab_text_ex(text)
         new_rows, new_unread = tk.parse_lab_text_ex(text)
-        assert new_rows == old_rows and new_unread == old_unread, name
+        import dataclasses
+
+        assert _p3(new_rows, old_rows) == [dataclasses.replace(r, section="") for r in old_rows], name
+        assert new_unread == old_unread, name
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
         assert reassemble_cells(lines) == _old_reassemble_cells(lines), name
 
@@ -138,7 +155,9 @@ def test_tk01_traced_equals_pre_p2_on_golden_samples(golden_texts):
     for name, text in golden_texts.items():
         old_rows, _old_unread = _old_parse_lab_text_ex(text)
         traced = parse_lab_text_traced(text)
-        assert [t.row for t in traced.rows] == old_rows, name
+        import dataclasses
+
+        assert _p3([t.row for t in traced.rows], old_rows) == [dataclasses.replace(r, section="") for r in old_rows], name
         assert old_rows, name
         assert [u.text for u in traced.unread] == GOLDEN_UNREAD[name], name
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()]

@@ -192,6 +192,10 @@ def _split_glued(tok: str) -> List[str]:
     m = re.match(rf"^(?P<r>[+-]?{_NUM}-{_NUM})(?P<rest>[A-Za-zµμ%/].*)$", tok)
     if m and is_unit_token(m.group("rest")):
         return [m.group("r"), m.group("rest")]
+    # "RBC Nil /hpf" is glued to "Nil/hpf" by the spaced-unit rule: a result word followed by a microscopy unit
+    m = re.match(r"^(?P<w>[A-Za-z]+)(?P<u>/(?:hpf|lpf|hp|lp)\.?)$", tok, re.I)
+    if m and m.group("w").lower() in ("nil", "absent", "none", "present", "negative", "positive", "trace", "occasional"):
+        return [m.group("w"), m.group("u")]
     return [tok]
 
 
@@ -444,6 +448,9 @@ def finalize_ranges(row: ParsedRow) -> ParsedRow:
 
 # ── qualitative results ──────────────────────────────────────────────────────
 
+_GRADE_WORD = re.compile(r"^[1-4]\+$")        # dipstick grade 1+ .. 4+ (the same as + .. ++++)
+
+
 def _find_qualitative(tokens: List[str], start: int) -> Optional[Tuple[int, int, str]]:
     """Index span (i, j) and canonical text of the first qualitative result token(s) at/after `start`."""
     for i in range(start, len(tokens)):
@@ -451,7 +458,13 @@ def _find_qualitative(tokens: List[str], start: int) -> Optional[Tuple[int, int,
             if i + width > len(tokens):
                 continue
             cand = " ".join(tokens[i:i + width]).lower().strip(":,;")
-            if cand in _QUAL_WORDS:
+            if cand in _QUAL_WORDS or (width == 1 and _GRADE_WORD.match(cand)):
+                if "reactive" in cand.split() and cand != "non reactive":
+                    # "C Reactive Protein" names a test; Reactive is a result only when it is not part of that name
+                    before = tokens[i - 1].lower().strip(":,;") if i >= 1 else ""
+                    after = tokens[i + width].lower().strip(":,;") if i + width < len(tokens) else ""
+                    if (before == "c" and i + width == i + 1) or after == "protein":
+                        continue
                 return i, i + width, " ".join(tokens[i:i + width]).strip(":,;")
     return None
 
@@ -461,7 +474,7 @@ def qualitative_class(text: str) -> Optional[str]:
     t = re.sub(r"\s+", " ", t)
     if t in _QUAL_NEGATIVE or t.replace("-", " ") in _QUAL_NEGATIVE:
         return "NEGATIVE"
-    if t in _QUAL_POSITIVE:
+    if t in _QUAL_POSITIVE or _GRADE_WORD.match(t):
         return "POSITIVE"
     return None
 
@@ -585,6 +598,7 @@ def _pick_current(roles: Optional[List[object]], n: int) -> Optional[int]:
 class _Ctx:
     roles: Optional[List[object]] = None   # result-column roles from the last header seen
     section: str = ""                      # last section heading ("URINE ROUTINE")
+    base_section: str = ""                 # the last heading that named a specimen ("URINE ROUTINE EXAMINATION")
     decimal_comma: bool = False
     source: str = "text"
 
@@ -1003,8 +1017,118 @@ def _parse_qualitative(norm: str, tokens: List[str], line: str, ctx: _Ctx) -> Op
     if not name or not re.search(r"[A-Za-z]", name) or len(name_tokens) > 7 or _word_set(name_tokens) & STRONG_DEMOGRAPHIC:
         return None
     tail = " ".join(tokens[j:]).strip(" :;,()[]")
-    return ParsedRow(name=name, value=None, text_value=text, unit=None, ref_text=tail or None, source=ctx.source,
-                     line=line, section=ctx.section)
+    row = ParsedRow(name=name, value=None, text_value=text, unit=None, ref_text=tail or None, source=ctx.source,
+                    line=line, section=ctx.section)
+    if text.lower() in ("nil", "absent", "none") and re.search(r"(?i)/\s*(?:hpf|lpf|hp|lp)\b|\d", tail):
+        # a microscopy count of Nil ("RBC Nil /hpf 0-2") keeps its unit and printed range: it is a count of 0 (T09)
+        t = _parse_tail(tail, ctx, 0)
+        row.unit = t.unit
+        row.range_options = list(t.options)
+        row.ref_unit = t.ref_unit
+        finalize_ranges(row)
+    return row
+
+
+# a titre is 1:N ("1:160", "1/320"); a cut-off is the significant titre printed on the report
+_TITRE_TOKEN = re.compile(r"^1\s*[:/]\s*(\d{1,5})$")
+_CUTOFF_TEXT = re.compile(
+    r"(?i)(?:signific\w*|cut[\s-]*off|positive|diagnostic|titre|titer|clinically)[^0-9]{0,40}?"
+    r"(?:>=|\u2265|>|at\s+least|equal\s+to\s+or\s+(?:more|greater)\s+than|\s)\s*1\s*[:/]\s*(\d{1,5})")
+
+
+_CUTOFF_BARE = re.compile(r"(?:>=|\u2265|>)\s*1\s*[:/]\s*(\d{1,5})")
+
+
+def _titre_of(tok: str) -> Optional[int]:
+    """The denominator of a titre token "1:160" / "1/160". A slash needs a denominator of 10 or more: "HIV 1/2" and
+    "1/2 strength" are not dilutions."""
+    t = tok.strip("()[],;")
+    m = _TITRE_TOKEN.match(t)
+    if not m:
+        return None
+    n = int(m.group(1))
+    if n < 2 or ("/" in t and n < 10):
+        return None
+    return n
+
+
+def titre_cutoff_in(text: str) -> Optional[int]:
+    """The significant titre a note prints ("Significant titre: >= 1:80", "Cut-off 1:80"), else None."""
+    m = _CUTOFF_TEXT.search(text or "") or _CUTOFF_BARE.search(text or "")
+    return int(m.group(1)) if m else None
+
+
+def titre_denominator(text: Optional[str]) -> Optional[int]:
+    """The denominator of a titre result text ("1:160" -> 160), else None."""
+    return _titre_of(str(text or "").strip().replace(" ", "")) if text else None
+
+
+def _parse_titre(tokens: List[str], line: str, ctx: _Ctx) -> Optional[ParsedRow]:
+    """"Widal S. Typhi O 1:160 [Significant titre: >= 1:80]": the name, one titre, an optional printed cut-off."""
+    idx = next((i for i, t in enumerate(tokens) if i >= 1 and _titre_of(t) is not None), None)
+    if idx is None:
+        return None
+    name_tokens = tokens[:idx]
+    name = _clean_name(name_tokens)
+    if not name or not re.search(r"[A-Za-z]", name) or len(name_tokens) > 7 or _word_set(name_tokens) & STRONG_DEMOGRAPHIC:
+        return None
+    tail = " ".join(tokens[idx + 1:])
+    cutoff = titre_cutoff_in(tail)
+    denom = _titre_of(tokens[idx])
+    return ParsedRow(name=name, value=None, text_value=f"1:{denom}", titre=denom, titre_cutoff=cutoff,
+                     ref_text=tail.strip(" :;,()[]") or None, source=ctx.source, line=line, section=ctx.section)
+
+
+_ABO_WORDS = {"a", "b", "ab", "o"}
+_RESULT_WORD = re.compile(r"^[A-Za-z][A-Za-z/-]*$")
+
+
+def _titre_of_any(line: str) -> Optional[int]:
+    return next((t for t in (_titre_of(tok) for tok in _tokens(normalize_line(line))) if t is not None), None)
+
+
+def _is_cutoff_note(line: str) -> bool:
+    """A line that is only a cut-off note ("Significant titre: >= 1:80"): no name before the note, no titre result."""
+    toks = _tokens(normalize_line(line))
+    words = [re.sub(r"[^a-z]", "", t.lower()) for t in toks]
+    words = [w for w in words if w]
+    return bool(words) and len(words) <= 8 and words[0] in {"significant", "cutoff", "cut", "titre", "titer", "positive",
+                                                            "diagnostic", "clinically"}
+
+
+def _parse_text_result(tokens: List[str], line: str, ctx: _Ctx) -> Optional[ParsedRow]:
+    """A word result of a registry analyte that describes or grades (identity / appearance, "Normal"): "Colour Pale
+    yellow", "Appearance Slightly turbid", "Blood Group O Positive", "Urobilinogen Normal". The NAME must be a
+    registry analyte of kind info or qualitative, so ordinary prose never becomes a row."""
+    from .analytes import match_analyte  # local import: analytes imports nothing from here
+    from .specimen_words import specimen_from_section
+
+    if len(tokens) < 2 or len(tokens) > 7:
+        return None
+    specimen = specimen_from_section(ctx.section)
+    for k in range(min(len(tokens) - 1, 4), 0, -1):
+        rest = tokens[k:]
+        if not 1 <= len(rest) <= 4 or not all(_RESULT_WORD.match(t.strip(":,;")) for t in rest):
+            continue
+        a = match_analyte(" ".join(tokens[:k]), specimen)
+        if a is None or a.kind not in ("info", "qualitative") or a.generic:
+            continue
+        words = [t.strip(":,;") for t in rest]
+        if a.key == "blood_group_abo" and words[0].lower() not in _ABO_WORDS:
+            continue
+        ref_words: List[str] = []
+        if a.kind == "qualitative":
+            # qualitative words are read by the qualitative parser; only "Normal" here, optionally followed by the
+            # printed reference word ("Urobilinogen   Normal   Normal")
+            lowered = [w.lower() for w in words]
+            if lowered[0] != "normal" or any(w not in ("normal", "negative", "nil", "absent") for w in lowered[1:]):
+                continue
+            words, ref_words = words[:1], words[1:]
+        if _word_set(tokens[:k]) & STRONG_DEMOGRAPHIC or any(w.lower() in PROSE_WORDS for w in words):
+            continue
+        return ParsedRow(name=_clean_name(tokens[:k]), value=None, text_value=" ".join(words),
+                         ref_text=" ".join(ref_words) or None, source=ctx.source, line=line, section=ctx.section)
+    return None
 
 
 def _split_known_pair(tokens: List[str], start: int, ctx: _Ctx, depth: int) -> Optional[_Line]:
@@ -1069,7 +1193,8 @@ def _parse_internal_inner(line: str, ctx: _Ctx, depth: int = 0) -> _Line:
                 min_start = len(c0)
     found = _find_value(tokens, dc, min_start)
     if found is None:
-        row = _parse_qualitative(norm, tokens, line, ctx)
+        row = _parse_titre(tokens, line, ctx) or _parse_qualitative(norm, tokens, line, ctx) \
+            or _parse_text_result(tokens, line, ctx)
         if row is not None:
             return _Line(rows=[row], kind="rows")
         return _Line(kind="dropped", unread=1 if _result_like(norm, tokens) else 0)
@@ -1291,6 +1416,26 @@ _SECTION_WORDS = {"routine", "examination", "profile", "panel", "count", "functi
                   "physical", "chemical", "electrolytes", "lipid", "thyroid", "coagulation", "cbc", "lft", "kft", "rft"}
 
 
+# sub-headings of a specimen panel that name no specimen themselves ("Chemical Examination" under "URINE ROUTINE")
+_SUBSECTION = re.compile(r"\b(?:physical|chemical|microscop\w*|macroscop\w*|dipstick|sediment|cytolog\w*|biochemical)\b")
+
+
+def _section_after(ctx: _Ctx, heading: str) -> str:
+    """The section a new heading opens. A sub-heading of a urine / CSF / fluid panel that names no specimen of its own
+    stays inside that panel: "Chemical Examination" under "URINE ROUTINE EXAMINATION" is still urine (S5), so its rows
+    are not left with an unknown specimen."""
+    from .specimen_words import specimen_from_section
+
+    if specimen_from_section(heading) is not None:
+        ctx.base_section = heading
+        return heading
+    base_specimen = specimen_from_section(ctx.base_section)
+    if base_specimen not in (None, "serum") and _SUBSECTION.search(heading):
+        return f"{ctx.base_section} {heading}"
+    ctx.base_section = ""
+    return heading
+
+
 def _is_section_heading(line: str) -> bool:
     norm = normalize_line(line)
     toks = _tokens(norm)
@@ -1480,6 +1625,18 @@ def parse_lab_text_traced(text: str, decimal_comma: bool = False, layout: object
                 last_tr = None
                 i = j
                 continue
+        cutoff = titre_cutoff_in(ln) if kind == "line" and _titre_of_any(ln) is not None else None
+        if cutoff is not None and _is_cutoff_note(ln):
+            # "Significant titre: >= 1:80" under the titres it applies to: it is their printed cut-off (FR-2.6)
+            for tr in reversed(out.rows):
+                if tr.row.titre is None or tr.row.section != ctx.section:
+                    break
+                if tr.row.titre_cutoff is None:
+                    tr.row.titre_cutoff = cutoff
+            last = None
+            last_tr = None
+            i += 1
+            continue
         res = _parse_internal(ln, ctx)
         if res.rows and facts is not None:
             _apply_row_facts(res.rows, facts)
@@ -1506,7 +1663,7 @@ def parse_lab_text_traced(text: str, decimal_comma: bool = False, layout: object
                 out.unread_count += 1
                 out.unread.append(UnreadLine(ids, ln, 1, None))
             if _is_section_heading(ln):
-                ctx.section = normalize_line(ln).lower()
+                ctx.section = _section_after(ctx, normalize_line(ln).lower())
                 if plan is not None:
                     ctx.roles = None        # a section heading ends the scope of the header above it
         i += 1

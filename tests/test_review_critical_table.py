@@ -137,43 +137,58 @@ def test_a_value_beyond_each_limit_needs_review_as_looks_critical(b):
     assert v.reasons[0] == LOOKS_CRITICAL
 
 
-# ── The gap itself: analytes the engine has no limit for, end to end (engine + review rules) ─────────────────────
+# ── Table C limits end to end (engine + review rules) ─────────────────────────────────────────────────────────────
+# P2 review F2 found analytes the engine had no limit for; P3 T09 gave the engine its own limit inside each Table C
+# guard band (haemoglobin > 19.9, haematocrit < 18 / > 61, pCO2 < 19 / > 67, pO2 < 43, bicarbonate < 10 / > 40). The
+# review limits (REVIEW_CRITICAL, Table C's outer edges) stay as defence in depth, so a value needs review when it is
+# beyond EITHER limit; the engine flags it critical when it is beyond its own. Expectations are hand-derived.
 
-@pytest.mark.parametrize("name, section, value, unit, lo, hi, critical", [
-    # haemoglobin high: Table C critical above 21.0 g/dL; the engine has no high limit
-    ("Haemoglobin", "", 20.9, "g/dL", 13.0, 17.0, False),
-    ("Haemoglobin", "", 21.0, "g/dL", 13.0, 17.0, False),
-    ("Haemoglobin", "", 21.1, "g/dL", 13.0, 17.0, True),
-    # haematocrit: Kost 1990 means, critical below 18 % and above 61 %; no engine limit
-    ("Haematocrit", "", 61, "%", 40, 50, False),
-    ("Haematocrit", "", 62, "%", 40, 50, True),
-    ("Haematocrit", "", 18, "%", 40, 50, False),
-    ("Haematocrit", "", 17, "%", 40, 50, True),
-    # pCO2: Table C critical below 15 and above 70 mmHg; no engine limit
-    ("pCO2", "arterial blood gas", 70, "mmHg", 35, 45, False),
-    ("pCO2", "arterial blood gas", 71, "mmHg", 35, 45, True),
-    ("pCO2", "arterial blood gas", 15, "mmHg", 35, 45, False),
-    ("pCO2", "arterial blood gas", 14, "mmHg", 35, 45, True),
-    # pO2: Table C critical below 40 mmHg; no engine limit (40 is exactly 50 % below 80, so NR-MARKED is silent too)
-    ("pO2", "arterial blood gas", 40, "mmHg", 80, 100, False),
-    ("pO2", "arterial blood gas", 39, "mmHg", 80, 100, True),
-    # bicarbonate: Table C critical below 10 and above 45 mmol/L; no engine limit
-    ("Bicarbonate", "", 10, "mmol/L", 22, 29, False),
-    ("Bicarbonate", "", 9, "mmol/L", 22, 29, True),
-    ("Bicarbonate", "", 45, "mmol/L", 22, 29, False),
-    ("Bicarbonate", "", 46, "mmol/L", 22, 29, True),
+@pytest.mark.parametrize("name, section, value, unit, lo, hi, engine, review", [
+    # haemoglobin high: engine limit 19.9, Table C critical above 21.0 g/dL
+    ("Haemoglobin", "", 19.9, "g/dL", 13.0, 17.0, False, False),
+    ("Haemoglobin", "", 20.0, "g/dL", 13.0, 17.0, True, True),
+    ("Haemoglobin", "", 21.0, "g/dL", 13.0, 17.0, True, True),
+    ("Haemoglobin", "", 21.1, "g/dL", 13.0, 17.0, True, True),
+    # haematocrit: Kost 1990 means, critical below 18 % and above 61 % (engine and review agree)
+    ("Haematocrit", "", 61, "%", 40, 50, False, False),
+    ("Haematocrit", "", 62, "%", 40, 50, True, True),
+    ("Haematocrit", "", 18, "%", 40, 50, False, False),
+    ("Haematocrit", "", 17, "%", 40, 50, True, True),
+    # pCO2: engine limits < 19 and > 67; Table C critical below 15 and above 70 mmHg
+    ("pCO2", "arterial blood gas", 67, "mmHg", 35, 45, False, False),
+    ("pCO2", "arterial blood gas", 68, "mmHg", 35, 45, True, True),
+    ("pCO2", "arterial blood gas", 71, "mmHg", 35, 45, True, True),
+    ("pCO2", "arterial blood gas", 19, "mmHg", 35, 45, False, False),
+    ("pCO2", "arterial blood gas", 18, "mmHg", 35, 45, True, True),
+    ("pCO2", "arterial blood gas", 14, "mmHg", 35, 45, True, True),
+    # pO2: engine limit < 43; Table C critical below 40 mmHg (40 is exactly 50 % below 80)
+    ("pO2", "arterial blood gas", 43, "mmHg", 80, 100, False, False),
+    ("pO2", "arterial blood gas", 42, "mmHg", 80, 100, True, True),
+    ("pO2", "arterial blood gas", 39, "mmHg", 80, 100, True, True),
+    # bicarbonate: engine limits < 10 and > 40; Table C critical below 10 and above 45 mmol/L
+    ("Bicarbonate", "", 10, "mmol/L", 22, 29, False, False),
+    ("Bicarbonate", "", 9, "mmol/L", 22, 29, True, True),
+    ("Bicarbonate", "", 40, "mmol/L", 22, 29, False, False),
+    ("Bicarbonate", "", 41, "mmol/L", 22, 29, True, True),
+    ("Bicarbonate", "", 46, "mmol/L", 22, 29, True, True),
 ])
-def test_criticals_without_an_engine_limit_need_review_exactly_beyond_table_c(name, section, value, unit, lo, hi,
-                                                                              critical):
-    key = match_analyte(name).key
-    direction = "above" if value > hi else "below"
-    assert not [c for c in REGISTRY[key].criticals if c.direction == direction], \
-        f"precondition: the engine has no {direction} critical limit for {key}"
+def test_engine_and_review_limits_agree_exactly_at_each_boundary(name, section, value, unit, lo, hi, engine, review):
     r, v = verdict(name, value, unit, lo, hi, section=section)
-    assert not r.flag.startswith("CRITICAL"), "the engine is unchanged: no critical flag of its own"
-    assert ("NR-CRITICAL" in v.codes) is critical, (name, value, v.codes)
-    if critical:
+    assert r.flag.startswith("CRITICAL") is engine, (name, value, r.flag)
+    assert ("NR-CRITICAL" in v.codes) is review, (name, value, v.codes)
+    if review:
         assert v.needs_review and v.reasons[0] == LOOKS_CRITICAL
+
+
+def test_the_review_table_alone_still_flags_table_c_beyond_values_the_engine_might_not_limit():
+    """Defence in depth (P2 F2): even with no engine limit, a blood value beyond Table C's outer edge is a review item.
+    A hand-built scored row whose flag the engine left HIGH (as if it had no limit) still gets NR-CRITICAL."""
+    from app.services.lab_engine.models import ScoredRow
+
+    p = ParsedRow(name="pCO2", value=71.0, unit="mmHg", ref_low=35.0, ref_high=45.0, specimen="serum")
+    r = ScoredRow(parsed=p, analyte_key="pco2", display_name="pCO2", value=71.0, unit="mmHg", note="", ref_low=35.0,
+                  ref_high=45.0, range_source="report", flag="HIGH", value_type="numeric")
+    assert "NR-CRITICAL" in review_verdict(r, RowContext()).codes
 
 
 def test_reviewer_fixtures_haemoglobin_21_5_and_haematocrit_62_are_flagged(monkeypatch, tmp_path):
@@ -195,7 +210,7 @@ def test_reviewer_fixtures_haemoglobin_21_5_and_haematocrit_62_are_flagged(monke
     by = {r.name_raw: r for r in out.rows if r.kind == "row"}
     for name in ("Haemoglobin", "Haematocrit"):
         row = by[name]
-        assert row.prelim_flag == "HIGH", "the engine's own flag is unchanged (no engine change)"
+        assert row.prelim_flag == "CRITICAL_HIGH", "P3 T09: the engine's own limits (19.9 g/dL, 61 %) now flag both"
         assert row.needs_review and row.review_codes[0] == "NR-CRITICAL", (name, row.review_codes)
         assert row.review_reason.startswith(LOOKS_CRITICAL)
 
@@ -250,19 +265,19 @@ def test_an_unconvertible_unit_is_never_judged_critical_but_still_needs_review()
 
 # ── Qualifiers, read as the engine reads its own limits ──────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("value, qualifier, critical", [
-    (70, ">", True),        # true value > 70: beyond the 70 mmHg limit for sure
-    (75, ">", True),
-    (65, ">", False),       # true value > 65: maybe not beyond 70
-    (75, "<", False),       # true value < 75: may be normal
-    (14, "<", True),        # true value < 14: below the 15 mmHg limit for sure
-    (15, "<", True),        # true value < 15
-    (15, "<=", False),      # true value <= 15: may be exactly the limit
+@pytest.mark.parametrize("value, qualifier, review, critical", [
+    (70, ">", True, True),        # true value > 70: beyond the 70 mmHg review limit (and the engine's 67) for sure
+    (75, ">", True, True),
+    (65, ">", False, False),      # true value > 65: maybe not beyond 67 / 70
+    (75, "<", False, False),      # true value < 75: may be normal
+    (14, "<", True, True),        # true value < 14: below the 15 mmHg review limit (and the engine's 19) for sure
+    (15, "<", True, True),        # true value < 15
+    (15, "<=", False, True),      # true value <= 15: may be exactly the review limit, but below the engine's 19 for sure
 ])
-def test_qualified_pco2(value, qualifier, critical):
+def test_qualified_pco2(value, qualifier, review, critical):
     r = scored("pCO2", value, "mmHg", 35, 45, section="arterial blood gas", qualifier=qualifier)
     assert r.qualifier == qualifier and r.value_type == "qualified"
-    assert (beyond_review_critical(r.analyte_key, r.value, r.qualifier) is not None) is critical
+    assert (beyond_review_critical(r.analyte_key, r.value, r.qualifier) is not None) is review
     v = review_verdict(r, RowContext())
     assert ("NR-CRITICAL" in v.codes) is critical
 

@@ -151,27 +151,34 @@ def test_rr16_unread_line_verdict():
     assert "NR-" not in v.reason
 
 
-def test_rr17_pco2_82_is_marked():
-    assert not [c for c in REGISTRY["pco2"].criticals if c.direction == "above"], "precondition: no pCO2 limit"
+def test_rr17_a_markedly_abnormal_value_with_no_critical_limit_is_marked():
+    # P3 T09: pCO2 has an engine limit now (82 mmHg is CRITICAL, not just marked), so the NR-MARKED safety net is pinned
+    # on an analyte that has no critical limit: albumin 1.5 g/dL is 57 % below 3.5 (a registry limit does not exist)
+    assert not REGISTRY["albumin"].criticals, "precondition: no albumin limit"
+    assert "NR-MARKED" in codes("Albumin 1.5 g/dL 3.5 - 5.0")
     c = codes("ARTERIAL BLOOD GAS\npCO2 82 mmHg 35 - 45")
-    assert "NR-MARKED" in c                              # (82-45)/45 = 82 % > 50 %
+    assert "NR-CRITICAL" in c and "NR-MARKED" not in c   # a critical value is a critical, not merely "marked"
 
 
-def test_rr18_bicarbonate_8_is_marked():
+def test_rr18_bicarbonate_8_is_critical_by_the_engine_limit():
     key = match_analyte("Bicarbonate").key
-    assert not [c for c in REGISTRY[key].criticals if c.direction == "below"], "precondition: no HCO3 limit"
-    assert "NR-MARKED" in codes("Bicarbonate 8 mmol/L 22 - 29")      # (22-8)/22 = 64 %
+    assert [c for c in REGISTRY[key].criticals if c.direction == "below"], "P3 T09: HCO3 < 10 is an engine limit"
+    c = codes("Bicarbonate 8 mmol/L 22 - 29")                         # (22-8)/22 = 64 % below, and below 10
+    assert "NR-CRITICAL" in c and "NR-MARKED" not in c
 
 
-def test_rr19_qualitative_row_has_no_key_until_p3():
-    assert "NR-UNKNOWN-TEST" in codes("HBsAg Reactive")
+def test_rr19_a_registered_qualitative_row_has_its_key_and_an_unregistered_one_does_not():
+    assert "NR-UNKNOWN-TEST" not in codes("HBsAg Reactive")                  # P3 T09: hbsag is a registry analyte
+    assert "NR-UNKNOWN-TEST" in codes("Mystery Antigen Reactive")
 
 
-def test_rr20_legacy_urine_row():
+def test_rr20_the_legacy_urine_trigger_is_retired_with_the_legacy_rows():
+    from app.services.review.rules import PRIORITY
+
+    assert "NR-LEGACY-URINE" not in PRIORITY                                  # P3 T09, FR-2.9
     p = ParsedRow(name="Nitrite", text_value="Positive", section="urine examination", specimen="urine")
     r = analyze_lab_rows([p], None, None).rows[0]
-    v = review_verdict(r, RowContext(origin="legacy_urine", ocr_min_conf=0.99))
-    assert "NR-LEGACY-URINE" in v.codes
+    assert r.analyte_key == "urine_nitrite" and r.flag == "POSITIVE"           # the engine reads urine rows itself
 
 
 def test_rr21_sex_dependent_range_without_sex():
@@ -192,9 +199,9 @@ def test_rr23_negative_potassium_is_invalid():
 def test_rr24_spot_urine_sodium_is_never_hyponatraemia():
     got = verdicts("URINE SPOT ELECTROLYTES\nSodium 38 mmol/L")
     _, r, v = got[0]
-    assert r.parsed.specimen == "urine" and r.analyte_key is None
+    assert r.parsed.specimen == "urine" and r.analyte_key == "urine_sodium"        # P3 T09: a urine analyte of its own
     assert not r.flag.startswith("CRITICAL")
-    assert v.codes == ["NR-UNKNOWN-TEST"] or "NR-UNKNOWN-TEST" in v.codes
+    assert "NR-NORANGE" in v.codes and "NR-UNKNOWN-TEST" not in v.codes            # no universal spot-urine range
 
 
 def test_rr26_certain_normal_glucose():
@@ -230,7 +237,8 @@ def test_unknown_flag_always_needs_review():
 
 
 @pytest.mark.parametrize("origin, n, conf, want", [("csv", 1, None, 1.0), ("manual", 1, None, 1.0),
-                                                   ("legacy_urine", 1, None, 0.5), ("legacy_urine", 1, 0.9, 0.9)])
+                                                   ("ocr", 1, None, 0.5), ("ocr", 1, 0.7, 0.7), ("column", 1, None, 0.85),
+                                                   ("column", 1, 0.6, 0.6), ("text", 1, None, 1.0), ("text", 2, None, 0.85)])
 def test_compute_confidence_table(origin, n, conf, want):
     assert compute_confidence(origin, line_count=n, min_token_conf=conf) == want
 
@@ -282,8 +290,7 @@ def test_rr29_two_values_neither_critical_has_only_the_candidate_hint():
 
 
 def test_rr30_candidate_beyond_table_c_where_the_engine_has_no_limit():
-    """pCO2 82 mmHg is above Table C's 60-70 guard band; the engine has no pCO2 limit, so its warning is silent."""
-    assert not REGISTRY["pco2"].criticals, "precondition: no engine pCO2 limit"
+    """pCO2 82 mmHg is above Table C's 60-70 guard band (and the engine's 67 limit, P3 T09)."""
     assert codes("ARTERIAL BLOOD GAS\npCO2 40 82 mmHg 35 - 45")[:2] == ["NR-CRITICAL", "NR-MULTI"]
     assert "NR-CRITICAL" not in codes("ARTERIAL BLOOD GAS\npCO2 40 52 mmHg 35 - 45")  # 52: HIGH, not critical
 

@@ -71,28 +71,27 @@ def test_ex02_rows_equal_the_preliminary_engine_rows(monkeypatch):
     assert [r.prelim_flag for r in shown] == [s.flag for s in seen[0].rows]
 
 
-def test_ex03_urine_only_report_legacy_rows_replace_engine_rows(tmp_path):
+def test_ex03_urine_only_report_is_read_by_the_engine_not_the_legacy_reader(tmp_path):
+    """P3 T09 (FR-2.9): the urine rows are engine rows read from the page; the legacy regex reader no longer proposes
+    rows, so no row has origin legacy_urine or the NR-LEGACY-URINE code."""
     out = extract_report(text_pdf(tmp_path / "u.pdf", URINE_ONLY), "lab", None, None)
     rows = [r for r in out.rows if r.kind == "row"]
-    assert rows, "precondition: the legacy reader found urine rows"
-    assert all(r.origin == "legacy_urine" and "NR-LEGACY-URINE" in r.review_codes and r.needs_review for r in rows)
-    assert all(r.specimen == "urine" for r in rows)
+    assert rows, "precondition: the engine found urine rows"
+    assert all(r.origin == "text" and r.specimen == "urine" for r in rows)
+    assert not [r for r in rows if "NR-LEGACY-URINE" in r.review_codes]
 
 
-def test_ex04_blood_plus_urine_adds_legacy_rows_only_for_unseen_names(tmp_path):
+def test_ex04_blood_plus_urine_rows_are_all_engine_rows_and_blood_rows_are_never_dropped(tmp_path):
     lines = ["HAEMATOLOGY", "Haemoglobin 6.1 g/dL 13.0 - 17.0", "Platelet Count 12000 /cumm 150000 - 450000",
              "BIOCHEMISTRY", "Serum Potassium 6.9 mmol/L 3.5 - 5.1", *URINE_ONLY]
     out = extract_report(text_pdf(tmp_path / "m.pdf", lines), "lab", "male", 50)
-    names = {r.name_raw for r in out.rows if r.origin != "legacy_urine" and r.kind == "row"}
+    names = {r.name_raw for r in out.rows if r.kind == "row"}
     assert {"Haemoglobin", "Platelet Count", "Serum Potassium"} <= names          # blood rows are never dropped
-    key = lambda s: "".join(ch for ch in s.lower() if ch.isalnum())  # noqa: E731
-    shown = {key(r.name_raw) for r in out.rows if r.origin != "legacy_urine"}
-    for r in out.rows:
-        if r.origin == "legacy_urine":
-            assert key(r.name_raw) not in shown
+    assert all(r.origin != "legacy_urine" for r in out.rows)
     crit = {r.name_raw for r in out.rows if r.kind == "row" and r.prelim_flag and r.prelim_flag.startswith("CRITICAL")}
     assert {"Haemoglobin", "Serum Potassium", "Platelet Count"} <= crit
     assert all(r.needs_review for r in out.rows if r.name_raw in crit)
+    assert not [r for r in out.rows if r.specimen == "urine" and (r.prelim_flag or "").startswith("CRITICAL")]
 
 
 def test_ex05_no_text_means_no_rows_a_warning_and_review_all(tmp_path):

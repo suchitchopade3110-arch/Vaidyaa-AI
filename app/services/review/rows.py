@@ -217,6 +217,7 @@ def apply_row_edit(parsed: Optional[ParsedRow], *, name_raw: Any = UNSET, value_
         p.value, p.qualifier, p.text_value, p.result_range = (
             value.value_num, value.qualifier, value.text_value, value.result_range)
         p.candidates, p.ambiguity, p.note = None, None, ""
+        p.titre = None                      # a titre is always read from the result text again
         touched = True
 
     if unit_raw is not UNSET:
@@ -247,6 +248,7 @@ def apply_row_edit(parsed: Optional[ParsedRow], *, name_raw: Any = UNSET, value_
         p.ref_text = text or None
         p.sex_ranges, p.age_ranges, p.range_options = None, None, []
         p.interpretive_only, p.ref_unit = False, None
+        p.titre_cutoff = None               # the cut-off is read from the edited range text
         touched = True
 
     if printed_flag is not UNSET:

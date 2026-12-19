@@ -636,8 +636,8 @@ REVIEW4_PDF_EXPECTED = {
     "review4_interp.pdf": ("high", [("25-OH Vitamin D", "LOW"), ("eGFR", "LOW"), ("HDL Cholesterol", "LOW"), ("Creatinine", "NORMAL")]),
     "review4_oneline_interp.pdf": ("high", [("eGFR", "LOW"), ("Vitamin D (25-OH)", "LOW"), ("Creatinine", "NORMAL")]),
     "review4_mixed_urine.pdf": ("critical", [("Haemoglobin", "CRITICAL_LOW"), ("Platelet Count", "CRITICAL_LOW"),
-                                             ("Serum Potassium", "CRITICAL_HIGH"), ("Specific Gravity", "NORMAL"), ("pH", "NORMAL"),
-                                             ("Urine Protein", "NEGATIVE"), ("Pus Cells", "NORMAL")]),
+                                             ("Serum Potassium", "CRITICAL_HIGH"), ("Colour", "INFO"), ("Specific Gravity", "NORMAL"),
+                                             ("pH", "NORMAL"), ("Urine Protein", "NEGATIVE"), ("Pus Cells", "NORMAL")]),
     "review4_oneline_serology.pdf": ("high", [("Haemoglobin", "NORMAL"), ("HBsAg", "POSITIVE"), ("Anti HCV", "POSITIVE"),
                                               ("HIV 1 & 2 Antibodies", "NEGATIVE")]),
     "review4_oneline_two.pdf": ("critical", [("Sodium", "NORMAL"), ("Potassium", "CRITICAL_HIGH"), ("Chloride", "NORMAL"),
@@ -678,12 +678,10 @@ def test_review4_pdf(monkeypatch, name):
         assert RANK[str(result.risk_label).lower()] >= RANK[label], (name, result.risk_label)
     if label == "critical":
         assert result.risk_label == "critical" and result.risk_score >= 90 and result.explanation.startswith("CRITICAL:")
-    # no merged urinalysis row may be scored as an abnormality. P2 (plans/P2.md 7.4/7.7): the legacy urinalysis
-    # reader's rows are now engine-scored confirmed rows (they used to be unscored dicts with flag NORMAL and no
-    # value_type), so the safety intent is kept as "never an anomaly flag", and each such row is marked as
-    # coming from the legacy reader (provenance), which is why a clinician reviews it.
+    # no urinalysis row may be scored as an abnormality here. P3 T09 (FR-2.9): urine rows are engine rows read from the
+    # page (origin text); the legacy regex reader no longer proposes rows, so none is marked legacy_urine.
     extra = result.lab_values[len(rows):]
-    assert all(r["flag"] in ("NORMAL", "NEGATIVE", "INFO", "UNKNOWN") and r.get("origin") == "legacy_urine"
+    assert all(r["flag"] in ("NORMAL", "NEGATIVE", "INFO", "UNKNOWN") and r.get("origin") != "legacy_urine"
                for r in extra), (name, extra)
 
 
@@ -1590,7 +1588,7 @@ EXPECTED = {
         ('Vitamin B 12', 500.0, 'pg/mL', 'NORMAL'),
     ]),   # WARN: VITAMIN D, 25 - HYDROXY, SERUM: reported more than once with different values
     'review4_a3|B5 serology': ('high', [
-        ('HIV 1 & 2 Antibodies', 'Reactive', '', 'POSITIVE'),
+        # P3 T09: the two HIV lines are one registry test (hiv_screen) with one result: the engine reports it once
         ('HIV I & II', 'Reactive', '', 'POSITIVE'),
         ('Hepatitis B Surface Antigen (HBsAg)', 'Reactive', '', 'POSITIVE'),
         ('Anti HCV', 'Non Reactive', '', 'NEGATIVE'),
@@ -1691,12 +1689,15 @@ EXPECTED = {
         ('Hemoglobin', 6.1, 'g/dL', 'CRITICAL_LOW'),
         ('Platelet Count', 12000.0, '/cumm', 'CRITICAL_LOW'),
         ('Serum Potassium', 6.9, 'mmol/L', 'CRITICAL_HIGH'),
+        ('Colour', 'Pale Yellow', '', 'INFO'),               # P3 T09: description rows are read (kind info)
+        ('Appearance', 'Clear', '', 'INFO'),
         ('Specific Gravity', 1.02, '', 'NORMAL'),
         ('pH', 6.0, '', 'NORMAL'),
         ('Urine Protein', 'Nil', '', 'NEGATIVE'),
         ('Urine Glucose', 'Nil', '', 'NEGATIVE'),
         ('Pus Cells', 3.0, '/hpf', 'NORMAL'),
         ('Epithelial Cells', 2.0, '/hpf', 'NORMAL'),
+        ('RBC', 'Nil', '/hpf', 'NORMAL'),                   # P3 T09: "Nil /hpf" is a count of 0, read (was dropped)
         ('Leukocyte Esterase', 'Negative', '', 'NEGATIVE'),
         ('Nitrite', 'Negative', '', 'NEGATIVE'),
     ]),
@@ -2100,7 +2101,9 @@ def test_bare_value_far_above_the_upper_limit_is_evaluated_for_criticals_with_an
 
 
 def test_bare_value_that_fits_two_units_is_unknown_not_guessed():
-    analysis = _analyse("Hemoglobin 61", sex="M", age=40)
+    # 18 is a high-normal haemoglobin in g/dL and 29 g/dL (a polycythaemia no one survives) as mmol/L: it fits two units
+    # (P3 T09 gave Hb a critical limit above 19.9, so the old example 61 became "critical as g/dL"; see UN-08 for 61)
+    analysis = _analyse("Hemoglobin 18", sex="M", age=40)
     assert [r.flag for r in analysis.rows] == ["UNKNOWN"] and analysis.warnings
 
 
@@ -2415,7 +2418,6 @@ def test_a_n5_serology_rows_are_blood_rows_and_hbsag_reactive_is_positive(tmp_pa
 
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T09", "urine rows still come from the legacy regex reader (origin legacy_urine)")
 def test_a_n5_urine_rows_are_engine_rows_never_legacy(tmp_path):
     rd = read(_n5_pdf(tmp_path), "male", 40)
     urine = [r for r in rd.rows if r.specimen == "urine"]
@@ -2448,7 +2450,6 @@ def _titre_pdf(tmp_path, name, with_cutoff):
 
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T09", "titres are not read as rows with a titre value type")
 def test_a_n9a_titres_at_or_above_the_printed_cutoff_are_positive(tmp_path):
     """1:160 and 1:320 are at or above the printed significant titre 1:80: POSITIVE, an abnormal (never "low")
     report."""
@@ -2460,7 +2461,6 @@ def test_a_n9a_titres_at_or_above_the_printed_cutoff_are_positive(tmp_path):
 
 
 @pytest.mark.usefixtures("p3_offline")
-@p3_xfail("T09", "a titre without a cut-off is dropped or scored instead of being unknown and reviewed")
 def test_a_n9b_a_titre_without_a_printed_cutoff_is_unknown_and_reviewed_never_dropped(tmp_path):
     rd = read(_titre_pdf(tmp_path, "n9b", False), "male", 30)
     assert len(rd.rows) == 2
@@ -2602,3 +2602,125 @@ def test_pr_01_hand_built_lines_never_vanish_silently():
     text = "\n".join(["Haemoglobin 14.2 g/dL 13.0 - 17.0", "Serum Potassium see note 4.2x", "Glucose Fasting ?? 92 %%",
                       "Sodium - 139 (repeat) mmol/L", "Phone: 0422-2345678"])
     assert _uncovered_analyte_lines(text) == []
+
+
+# ── P3 T09: critical limits inside Table C's guard bands (plans/P3.md 4.6.1, CL-P3-01…06) ──────────────────────
+
+def _engine_priority1(key, direction):
+    from app.services.lab_engine.analytes import REGISTRY
+
+    return [c for c in REGISTRY[key].criticals if c.priority == 1 and c.direction == direction]
+
+
+def test_engine_critical_limits_lie_inside_table_c_guard_bands():
+    """For every Table C analyte and direction the engine has a priority-1 limit inside the guard band (closed
+    interval); a value strictly beyond the guard's outer edge is CRITICAL, a value strictly inside the inner edge is
+    not. (Tests may import tools.eval; the engine's limits were derived independently, 4.6.1.)"""
+    from app.services.lab_engine.analytes import REGISTRY
+    from app.services.lab_engine.units import canonical_critical
+    from tools.eval.critical_table import CRITICAL
+
+    per_ul = {"wbc", "platelets", "neutrophils_abs"}            # Table C counts are x10^3/uL, the engine's are /uL
+    checked = 0
+    for key, entry in CRITICAL.items():
+        if key == "glucose_capillary":
+            continue                                             # printed under the other glucose keys
+        scale = 1000.0 if key in per_ul else 1.0
+        analyte = REGISTRY[key]
+        if entry.low_guard is not None:
+            outer, inner = (v * scale for v in entry.low_guard)
+            limits = _engine_priority1(key, "below")
+            assert limits, f"{key}: no engine limit below"
+            assert outer <= limits[0].limit <= inner, (key, "below", limits[0].limit, entry.low_guard)
+            assert canonical_critical(analyte, outer - 0.001 * scale) is not None, (key, "below the outer edge")
+            assert canonical_critical(analyte, inner + 0.001 * scale) is None, (key, "above the inner edge")
+            checked += 1
+        if entry.high_guard is not None:
+            inner_h, outer_h = entry.high_guard
+            limits = _engine_priority1(key, "above")
+            assert limits, f"{key}: no engine limit above"
+            assert limits[0].limit <= outer_h * scale, (key, "above", limits[0].limit, entry.high_guard)
+            assert canonical_critical(analyte, outer_h * scale + 0.001 * scale) is not None, (key, "beyond outer")
+            if inner_h is not None:                              # troponins: the inner edge is the printed URL
+                assert inner_h * scale <= limits[0].limit, (key, "above", limits[0].limit, entry.high_guard)
+                assert canonical_critical(analyte, inner_h * scale - 0.001 * scale) is None, (key, "inside inner")
+            checked += 1
+    assert checked >= 30                                         # every direction of every Table C analyte
+
+
+@pytest.mark.parametrize("name,value,unit,lo,hi,sex,want", [
+    # INR: therapeutic anticoagulation (to 3.5, mechanical valves to 4.0) is not critical; 5.2 > 5.0 is critical
+    ("INR", 3.4, "", 0.8, 1.2, "M", "HIGH"),
+    ("INR", 5.2, "", 0.8, 1.2, "M", "CRITICAL_HIGH"),
+    # haemoglobin high: 22.0 is critical everywhere (> 21.0); 20.5 by the registry limit 19.9 (Table C guard 18.5-21.0);
+    # 18.0 g/dL is raised but not critical
+    ("Hemoglobin", 22.0, "g/dL", 13.0, 17.0, "M", "CRITICAL_HIGH"),
+    ("Hemoglobin", 20.5, "g/dL", 13.0, 17.0, "M", "CRITICAL_HIGH"),
+    ("Hemoglobin", 18.0, "g/dL", 13.0, 17.0, "M", "HIGH"),
+    # blood gases: pCO2 82 > 70 critical, 52 HIGH only; pO2 35 < 40 critical, 60 LOW only
+    ("pCO2", 82, "mmHg", 35, 45, "M", "CRITICAL_HIGH"),
+    ("pCO2", 52, "mmHg", 35, 45, "M", "HIGH"),
+    ("pCO2", 12, "mmHg", 35, 45, "M", "CRITICAL_LOW"),
+    ("pO2", 35, "mmHg", 80, 100, "M", "CRITICAL_LOW"),
+    ("pO2", 60, "mmHg", 80, 100, "M", "LOW"),
+    # bicarbonate: 8 < 10 critical (acidosis), 18 LOW only; 48 > 45 critical
+    ("Bicarbonate", 8, "mmol/L", 22, 29, "M", "CRITICAL_LOW"),
+    ("Bicarbonate", 18, "mmol/L", 22, 29, "M", "LOW"),
+    ("Bicarbonate", 48, "mmol/L", 22, 29, "M", "CRITICAL_HIGH"),
+    # haematocrit (Kost 1990 limits < 18, > 61): 15 and 65 critical, 55 and 30 not
+    ("Hematocrit", 15, "%", 40, 50, "M", "CRITICAL_LOW"),
+    ("Hematocrit", 65, "%", 40, 50, "M", "CRITICAL_HIGH"),
+    ("Hematocrit", 55, "%", 40, 50, "M", "HIGH"),
+    ("Hematocrit", 30, "%", 40, 50, "M", "LOW"),
+])
+def test_cl_p3_engine_critical_limits_by_clinical_value(name, value, unit, lo, hi, sex, want):
+    from app.services.lab_engine import analyze_lab_rows
+    from app.services.lab_engine.models import ParsedRow
+
+    p = ParsedRow(name=name, value=float(value), unit=unit or None, ref_low=float(lo), ref_high=float(hi),
+                  line=f"{name} {value}")
+    row = analyze_lab_rows([p], sex, 45).rows[0]
+    assert row.flag == want, (name, value, row.flag, row.note)
+
+
+# ── P3 T09: name normalisation keeps identity (plans/P3.md 4.6.3, NN-01…08) ───────────────────────────────────
+
+@pytest.mark.parametrize("name,key", [
+    ("Total RBC Count", "rbc"), ("Total Red Blood Cell Count", "rbc"), ("Platelet Count, Total", "platelets"),
+    ("Total Platelet Count", "platelets"),                                           # NN-01: a count is a total count
+    ("TSH, Ultrasensitive", "tsh"), ("Glucose, Hexokinase", "glucose_unspecified"),
+    ("Creatinine, Jaffe", "creatinine"), ("Creatinine (Jaffe)", "creatinine"),      # NN-02: assay words are dropped
+    ("Potassium, Serum", "potassium"),
+])
+def test_nn_01_02_count_totals_and_assay_qualifiers_do_not_change_the_analyte(name, key):
+    from app.services.lab_engine.analytes import match_analyte
+
+    assert getattr(match_analyte(name), "key", None) == key
+
+
+@pytest.mark.parametrize("name,key,not_key", [
+    ("hs-CRP", "hs_crp", "crp"), ("CRP, High Sensitivity", "hs_crp", "crp"), ("C-Reactive Protein", "crp", "hs_crp"),   # NN-03
+    ("Troponin T, High Sensitivity", "hs_troponin_t", "troponin_t"), ("Troponin T", "troponin_t", "hs_troponin_t"),     # NN-04
+    ("Bilirubin, Direct", "bilirubin_direct", "bilirubin_total"), ("Bilirubin, Total", "bilirubin_total", "bilirubin_direct"),
+    ("Bilirubin, Indirect", "bilirubin_indirect", "bilirubin_total"),                                                  # NN-05
+    ("Calcium, Ionized", "ionized_calcium", "calcium"), ("Calcium, Total", "calcium", "ionized_calcium"),             # NN-06
+    ("Glucose, Fasting", "glucose_fasting", "glucose_unspecified"), ("Glucose, Post Prandial", "glucose_pp", "glucose_fasting"),
+    ("Glucose, Random", "glucose_random", "glucose_fasting"),                                                          # NN-07
+])
+def test_nn_03_07_identity_changing_qualifiers_are_never_dropped(name, key, not_key):
+    from app.services.lab_engine.analytes import match_analyte
+
+    hit = match_analyte(name)
+    assert hit is not None and hit.key == key and hit.key != not_key
+
+
+@pytest.mark.parametrize("name", ["CRP (Highly Sensitive)", "Troponin T (hs)", "Bilirubin (Direct)", "Calcium (Ionized)",
+                                  "Glucose (Urine)", "Creatinine, 24 Hour Urine", "Sodium, Spot Urine"])
+def test_nn_08_a_qualifier_that_changes_identity_never_resolves_to_the_plain_blood_analyte(name):
+    from app.services.lab_engine.analytes import match_analyte
+
+    hit = match_analyte(name)
+    plain = {"CRP (Highly Sensitive)": "crp", "Troponin T (hs)": "troponin_t", "Bilirubin (Direct)": "bilirubin_total",
+             "Calcium (Ionized)": "calcium", "Glucose (Urine)": "glucose_unspecified",
+             "Creatinine, 24 Hour Urine": "creatinine", "Sodium, Spot Urine": "sodium"}[name]
+    assert hit is None or hit.key != plain, (name, hit and hit.key)

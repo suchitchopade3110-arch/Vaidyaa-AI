@@ -45,6 +45,11 @@ class Analyte:
     sanity_ratio: Optional[Tuple[float, float]] = None  # printed range must be this close to the registry range
     generic: bool = False              # bare ambiguous name ("pH", "PCT"): resolved from unit / report context
     allow_negative: bool = False       # negative results are physiological (base excess ...)
+    # specimen-specific analytes (P3 T09, FR-2.3): "urine" / "csf" for the variants of blood analytes and for
+    # urine / CSF only analytes; ``bare`` names are matched ONLY when the row's specimen is this one
+    # ("Sodium" under URINE SPOT ELECTROLYTES is urine_sodium; the same word with no specimen is serum sodium).
+    specimen: Optional[str] = None
+    bare: List[str] = field(default_factory=list)
 
     @property
     def sex_specific(self) -> bool:
@@ -279,10 +284,12 @@ REGISTRY: Dict[str, Analyte] = {}
 def _add(key: str, display: str, synonyms: Iterable[str], unit: str, ranges: Dict[str, Range], *,
          eq: Optional[Dict[str, Equivalent]] = None, crit: Iterable[Critical] = (),
          age_rules=(), sibling: Optional[str] = None, sanity_ratio=None, generic: bool = False,
-         allow_negative: bool = False) -> Analyte:
+         allow_negative: bool = False, kind: str = "numeric", specimen: Optional[str] = None,
+         bare: Iterable[str] = ()) -> Analyte:
     a = Analyte(key=key, display=display, synonyms=[display, key.replace("_", " "), *synonyms], unit=unit,
                 ranges=ranges, equivalents=dict(eq or {}), criticals=list(crit), age_rules=list(age_rules),
-                sibling=sibling, sanity_ratio=sanity_ratio, generic=generic, allow_negative=allow_negative)
+                sibling=sibling, sanity_ratio=sanity_ratio, generic=generic, allow_negative=allow_negative,
+                kind=kind, specimen=specimen, bare=list(bare))
     REGISTRY[key] = a
     return a
 
@@ -294,11 +301,17 @@ _MONO = {"meq/l": 1.0}
 # --- haematology -------------------------------------------------------------
 _add("hemoglobin", "Hemoglobin", ["hb", "hgb", "haemoglobin", "hemoglobin hb", "hb pct", "hemoglobin pct"], "g/dL",
      _r(M=(13.5, 17.5), F=(12.0, 15.5)), eq={"g/l": 0.1, "mmol/l": 1.611},
-     crit=[_crit("below", 7.0, "Severe anemia - transfusion likely required")],
+     crit=[_crit("below", 7.0, "Severe anemia - transfusion likely required"),
+           # Kost GJ, JAMA 1990;263:704-7: mean institutional high limit 19.9 g/dL (lists run 18.5-21)
+           _crit("above", 19.9, "Severe polycythemia - hyperviscosity risk")],
      age_rules=[(2, 5, None, 11.0, 14.0), (6, 11, None, 11.5, 15.5), (12, 17, "M", 13.0, 16.0),
                 (12, 17, "F", 12.0, 15.0), (18, 120, "M", 13.5, 17.5), (18, 120, "F", 12.0, 15.5)])
+# Hematocrit: institutional critical lists run 15-25 % (low) and 55-65 % (high); < 18 and > 61 sit inside both
+# (Kost 1990 mean limits). Not in Table C (the corpus never prints a critical hematocrit).
 _add("hematocrit", "Hematocrit", ["hct", "pcv", "packed cell volume"], "%",
      _r(M=(41, 53), F=(36, 46)), eq={"l/l": 100.0},
+     crit=[_crit("below", 18, "Severe anemia - transfusion likely required"),
+           _crit("above", 61, "Severe polycythemia - hyperviscosity risk")],
      age_rules=[(2, 5, None, 34, 40), (6, 11, None, 35, 45), (12, 17, "M", 37, 49), (12, 17, "F", 36, 46),
                 (18, 120, "M", 41, 53), (18, 120, "F", 36, 46)])
 _add("rbc", "RBC", ["rbc count", "red blood cell count", "red blood cells", "erythrocytes"], "million/µL",
@@ -383,9 +396,10 @@ _add("globulin", "Globulin", [], "g/dL", _r(all_=(2.3, 3.5)), eq={"g/l": 0.1})
 _add("ag_ratio", "A/G Ratio", ["albumin globulin ratio", "a g ratio"], "", _r(all_=(1.3, 1.7)))
 _add("microalbumin", "Microalbumin", ["micro albumin", "urine microalbumin", "urinary microalbumin"], "mg/L",
      _r(all_=(0, 16.7)))
+# albumin-creatinine ratio: mg/g (= ug/mg) is the printed unit; 1 mg/mmol (SI, UK) = 8.84 mg/g
 _add("microalbumin_creatinine", "Microalbumin/Creatinine Ratio", ["acr", "albumin creatinine ratio",
                                                                   "microalbumin creatinine ratio"],
-     "mg/g creatinine", _r(all_=(0, 30)))
+     "mg/g", _r(all_=(0, 30)), eq={"mg/mmol": 8.84, "ug/mg": 1.0, "mg/gcreatinine": 1.0})
 
 # --- renal / electrolytes ----------------------------------------------------
 _add("creatinine", "Creatinine", ["serum creatinine", "creatinine serum", "scr", "s creatinine"], "mg/dL",
@@ -404,8 +418,11 @@ _add("potassium", "Potassium", ["k", "serum potassium", "kalium"], "mmol/L", _r(
      crit=[_crit("above", 6.0, "Severe hyperkalemia - cardiac arrhythmia risk"),
            _crit("below", 3.0, "Severe hypokalemia - cardiac and muscle risk")])
 _add("chloride", "Chloride", ["cl", "serum chloride"], "mmol/L", _r(all_=(96, 106)), eq=dict(_MONO))
+# Bicarbonate / total CO2: Kost 1990 mean limits < 10 and > 40 mmol/L (lists: 5-15 low, 38-45 high)
 _add("bicarbonate", "Bicarbonate", ["hco3", "total co2", "co2", "tco2", "bicarb", "co2 total"], "mmol/L",
-     _r(all_=(22, 29)), eq=dict(_MONO))
+     _r(all_=(22, 29)), eq=dict(_MONO),
+     crit=[_crit("below", 10, "Severe metabolic acidosis - life-threatening"),
+           _crit("above", 40, "Severe metabolic alkalosis - life-threatening")])
 _add("calcium", "Calcium", ["ca", "total calcium", "serum calcium", "calcium total"], "mg/dL", _r(all_=(8.5, 10.5)),
      eq={"mmol/l": 4.008, "meq/l": 2.004},
      crit=[_crit("above", 13.0, "Hypercalcemic crisis - cardiac arrest risk"),
@@ -437,7 +454,8 @@ _add("cortisol", "Cortisol", [], "µg/dL", _r(all_=(6, 23)), eq={"nmol/l": lambd
 _add("prolactin", "Prolactin", [], "ng/mL", _r(M=(2, 18), F=(2, 29)))
 _add("lh", "LH", ["luteinizing hormone"], "mIU/mL", _r(all_=(1.7, 8.6)))
 _add("fsh", "FSH", ["follicle stimulating hormone"], "mIU/mL", _r(all_=(1.5, 12.4)))
-_add("psa", "PSA", ["prostate specific antigen"], "ng/mL", _r(all_=(0, 4.0)))
+_add("psa", "PSA", ["prostate specific antigen", "total psa", "psa total", "total prostate specific antigen"],
+     "ng/mL", _r(all_=(0, 4.0)))
 
 # --- iron / vitamins ---------------------------------------------------------
 _add("iron", "Iron", ["serum iron", "fe"], "µg/dL", _r(all_=(60, 170)), eq={"umol/l": 5.587})
@@ -461,7 +479,9 @@ _add("pct_ambiguous", "PCT", [], "", {}, generic=True)
 _add("pt", "PT", ["prothrombin time", "pt sec"], "sec", _r(all_=(11, 13.5)))
 _add("inr", "INR", ["pt inr", "international normalized ratio", "prothrombin time inr",
                     "pt international normalized ratio", "inr value", "prothrombin inr"], "", _r(all_=(0.8, 1.1)),
-     crit=[_crit("above", 3.0, "Severe bleeding risk - medication overdose"),
+     # Critical INR: > 4.5 (labs use 4.5-5.0). The old limit of 3.0 called a therapeutic INR (2.5-3.5; mechanical
+     # valves up to 4.0) critical. Inside Table C's guard band (3.5-5.0).
+     crit=[_crit("above", 4.5, "Severe bleeding risk - medication overdose"),
            _crit("below", 0.5, "Critically low INR - hypercoagulable state", priority=2)])
 _add("aptt", "aPTT", ["activated partial thromboplastin time", "ptt", "apt time"], "sec", _r(all_=(25, 35)))
 _add("d_dimer", "D-Dimer", ["d dimer", "ddimer"], "µg/mL", _r(all_=(0, 0.5)),
@@ -497,8 +517,12 @@ _add("blood_ph", "Blood pH", ["bloodph"], "", _r(all_=(7.35, 7.45)),
      crit=[_crit("below", 7.2, "Severe acidosis - life-threatening"),
            _crit("above", 7.6, "Severe alkalosis - life-threatening")], sanity_ratio=(0.9, 1.1))
 _add("ph_unspecified", "pH", ["ph"], "", {}, generic=True)
-_add("pco2", "pCO2", ["pco2 arterial"], "mmHg", _r(all_=(35, 45)))
-_add("po2", "pO2", ["po2 arterial"], "mmHg", _r(all_=(80, 100)))
+# Blood gases (Kost 1990 mean limits): pCO2 < 19 / > 67 mmHg, pO2 < 43 mmHg (no high limit)
+_add("pco2", "pCO2", ["pco2 arterial"], "mmHg", _r(all_=(35, 45)),
+     crit=[_crit("below", 19, "Severe hypocapnia - respiratory alkalosis"),
+           _crit("above", 67, "Severe hypercapnia - respiratory failure risk")])
+_add("po2", "pO2", ["po2 arterial"], "mmHg", _r(all_=(80, 100)),
+     crit=[_crit("below", 43, "Severe hypoxemia - respiratory failure risk")])
 _add("base_excess", "Base Excess", ["be"], "mmol/L", _r(all_=(-2, 2)), allow_negative=True)
 _add("hb_a", "Hb A", [], "%", _r(all_=(96.8, 97.8)))
 _add("hb_a2", "Hb A2", [], "%", _r(all_=(2.2, 3.2)))
@@ -512,25 +536,159 @@ _add("cd4", "CD4", ["cd4 count"], "/µL", _r(all_=(500, 1500)),
 _add("specific_gravity", "Specific Gravity", [], "", _r(all_=(1.005, 1.030)))
 # urine microscopy counts: keys start with "urine_" so the pipeline never mistakes a urine-only report for a blood one
 _add("urine_pus_cells", "Urine Pus Cells", ["pus cells", "pus cell", "urine wbc", "wbc urine", "urine white cells",
-                                             "urine leukocytes", "pus cells urine"], "/hpf", _r(all_=(0, 5)))
+                                             "urine leukocytes", "pus cells urine"], "/hpf", _r(all_=(0, 5)),
+     specimen="urine", bare=["wbc", "wbcs", "white blood cells", "white cells", "leukocytes", "leucocytes"])
 _add("urine_rbc", "Urine RBC", ["urine rbc", "rbc urine", "urine red cells", "urine red blood cells", "urine erythrocytes"],
-     "/hpf", _r(all_=(0, 2)))
+     "/hpf", _r(all_=(0, 2)), specimen="urine",
+     bare=["rbc", "rbcs", "red blood cells", "red cells", "erythrocytes", "red blood cell", "red cell"])
 _add("urine_epithelial", "Urine Epithelial Cells", ["epithelial cells", "epithelial cell", "squamous epithelial cells",
-                                                    "squamous cells", "urine epithelial cells"], "/hpf", _r(all_=(0, 5)))
+                                                    "squamous cells", "urine epithelial cells"], "/hpf", _r(all_=(0, 5)),
+     specimen="urine", bare=["epithelial cells", "epithelial cell", "squamous epithelial cells", "squamous cells"])
 _add("urine_ph", "Urine pH", ["urineph"], "", _r(all_=(4.6, 8.0)))
 _add("apri", "APRI", [], "", _r(all_=(0, 1.0)),
      crit=[_crit("above", 2.0, "Cirrhosis likely (APRI score) - hepatology referral", priority=2)])
 
+# --- specimen-specific analytes (P3 T09, FR-2.3, FR-2.6, FR-2.9; S5) -------------------------------------------
+# None of these carries a critical limit: a blood limit never applies to urine or CSF (S5), and no urine or CSF
+# panic value is registered. Registry ranges exist only where one is universal; otherwise the printed range decides
+# and a row without one is UNKNOWN + NR-NORANGE (spot-urine electrolytes and creatinine vary with hydration;
+# CSF values are interpreted against the laboratory's own range).
+# kind: "qualitative" (a result word: Negative / Positive / Reactive ...), "titre" (1:N against a cut-off),
+# "info" (identity or description - a blood group, a colour - never abnormal, never needs review once read).
+_add("urine_sodium", "Urine Sodium", ["sodium urine", "urinary sodium", "sodium urinary", "urine sodium spot",
+                                      "spot urine sodium", "sodium spot urine", "sodium random urine",
+                                      "random urine sodium"], "mmol/L", {}, eq=dict(_MONO), specimen="urine",
+     bare=["sodium", "na"])
+_add("urine_potassium", "Urine Potassium", ["potassium urine", "urinary potassium", "potassium urinary",
+                                            "urine potassium spot", "spot urine potassium", "potassium spot urine",
+                                            "potassium random urine", "random urine potassium"], "mmol/L", {},
+     eq=dict(_MONO), specimen="urine", bare=["potassium", "k"])
+_add("urine_creatinine", "Urine Creatinine", ["creatinine urine", "urinary creatinine", "creatinine urinary",
+                                              "spot urine creatinine", "creatinine spot urine",
+                                              "urine creatinine spot"], "mg/dL", {},
+     eq={"umol/l": lambda v: v / 88.42, "mmol/l": lambda v: v * 1000 / 88.42, "g/l": 100.0},
+     specimen="urine", bare=["creatinine"])
+_add("urine_protein", "Urine Protein", ["protein urine", "urinary protein", "urine protein qualitative",
+                                        "urine albumin", "urine protein dipstick"], "mg/dL", {},
+     eq={"g/l": 100.0, "mg/l": 0.1}, kind="qualitative", specimen="urine", bare=["protein", "albumin"])
+_add("urine_glucose", "Urine Glucose", ["glucose urine", "urinary glucose", "urine sugar", "sugar urine",
+                                        "urine glucose qualitative", "urine glucose dipstick"], "mg/dL", {},
+     eq=dict(_GLUCOSE), kind="qualitative", specimen="urine", bare=["glucose", "sugar"])
+_add("urine_ketones", "Urine Ketones", ["ketones urine", "urine ketone", "ketone urine", "urine ketone bodies",
+                                        "ketone bodies urine", "urine acetone"], "", {},
+     kind="qualitative", specimen="urine", bare=["ketones", "ketone", "ketone bodies", "acetone"])
+_add("urine_blood", "Urine Blood", ["blood urine", "urine occult blood", "occult blood urine",
+                                    "urine blood dipstick", "urine hemoglobin"], "", {}, kind="qualitative",
+     specimen="urine", bare=["blood", "occult blood", "hemoglobin"])
+_add("urine_bilirubin", "Urine Bilirubin", ["bilirubin urine", "urinary bilirubin", "urine bilirubin dipstick"],
+     "", {}, kind="qualitative", specimen="urine", bare=["bilirubin"])
+_add("urine_urobilinogen", "Urine Urobilinogen", ["urobilinogen", "urobilinogen urine", "urinary urobilinogen"],
+     "mg/dL", {}, eq={"umol/l": lambda v: v / 16.9}, kind="qualitative", specimen="urine", bare=["urobilinogen"])
+_add("urine_nitrite", "Urine Nitrite", ["nitrite", "nitrites", "nitrite urine", "urine nitrites"], "", {},
+     kind="qualitative", specimen="urine", bare=["nitrite", "nitrites"])
+_add("urine_leukocyte_esterase", "Urine Leukocyte Esterase", ["leukocyte esterase", "leucocyte esterase",
+                                                              "leukocyte esterase urine", "leucocyte esterase urine",
+                                                              "urine leucocyte esterase", "leuko esterase"],
+     "", {}, kind="qualitative", specimen="urine", bare=["leukocyte esterase", "leucocyte esterase"])
+_add("urine_casts", "Urine Casts", ["casts", "cast", "casts urine", "urinary casts", "urine cast"], "", {},
+     kind="qualitative", specimen="urine", bare=["casts", "cast"])
+_add("urine_bacteria", "Urine Bacteria", ["bacteria urine", "urinary bacteria", "urine bacterium"], "", {},
+     kind="qualitative", specimen="urine", bare=["bacteria"])
+_add("urine_colour", "Urine Colour", ["colour urine", "urine color", "color urine"], "", {},
+     kind="info", specimen="urine", bare=["colour", "color"])
+_add("urine_appearance", "Urine Appearance", ["appearance urine", "urine transparency", "transparency urine",
+                                              "urine clarity"], "", {}, kind="info",
+     specimen="urine", bare=["appearance", "transparency", "clarity", "turbidity"])
+_add("urine_crystals", "Urine Crystals", ["crystals urine", "urinary crystals", "urine crystal"], "", {},
+     kind="info", specimen="urine", bare=["crystals", "crystal"])
+
+_add("csf_glucose", "CSF Glucose", ["glucose csf", "cerebrospinal fluid glucose", "glucose cerebrospinal fluid",
+                                    "csf sugar"], "mg/dL", {}, eq=dict(_GLUCOSE), specimen="csf",
+     bare=["glucose", "sugar"])
+_add("csf_protein", "CSF Protein", ["protein csf", "cerebrospinal fluid protein", "protein cerebrospinal fluid",
+                                    "csf total protein", "total protein csf"], "mg/dL", {},
+     eq={"g/l": 100.0, "mg/l": 0.1}, specimen="csf", bare=["protein", "total protein"])
+_add("csf_chloride", "CSF Chloride", ["chloride csf", "cerebrospinal fluid chloride"], "mmol/L", {},
+     eq=dict(_MONO), specimen="csf", bare=["chloride", "chlorides"])
+_add("csf_wbc", "CSF Total Cell Count", ["csf wbc", "wbc csf", "csf cell count", "csf total cell count",
+                                         "total cell count csf", "cell count csf", "csf leukocytes",
+                                         "csf total leukocyte count", "total leukocyte count csf",
+                                         "csf white cell count", "csf tlc"], "cells/µL", {},
+     eq={"/ul": 1.0}, specimen="csf", bare=["total cell count", "cell count", "total leukocyte count", "wbc",
+                                            "total wbc count", "leukocytes", "tlc", "white cell count"])
+_add("csf_neutrophils_pct", "CSF Neutrophils", ["neutrophils csf", "csf neutrophil", "neutrophils pct csf",
+                                                "csf polymorphs", "polymorphs csf", "csf neutrophils pct"], "%", {},
+     kind="info", specimen="csf", bare=["neutrophils", "neutrophil", "polymorphs", "polymorphonuclear cells"])
+_add("csf_lymphocytes_pct", "CSF Lymphocytes", ["lymphocytes csf", "csf lymphocyte", "lymphocytes pct csf",
+                                                "csf lymphocytes pct"], "%", {}, kind="info", specimen="csf",
+     bare=["lymphocytes", "lymphocyte"])
+_add("csf_appearance", "CSF Appearance", ["appearance csf", "csf colour", "csf color", "colour csf",
+                                          "csf clarity", "csf turbidity"], "", {}, kind="info", specimen="csf",
+     bare=["appearance", "colour", "color", "clarity", "turbidity"])
+
+# serology (qualitative: Reactive / Non-Reactive; a Reactive result is abnormal) ----------------------------------
+_add("hiv_screen", "HIV Screen", ["hiv", "hiv antibody", "hiv antibodies", "hiv screening", "hiv 1 2 antibody",
+                                  "hiv 1 2 antibodies", "hiv 1 and 2 antibody", "hiv 1 and 2 antibodies",
+                                  "hiv i ii antibody", "hiv i ii antibodies", "hiv i and ii antibody",
+                                  "hiv i and ii antibodies", "hiv 1 2", "hiv i ii", "anti hiv", "anti hiv 1 2",
+                                  "hiv 1 2 ab", "hiv ab", "hiv test", "hiv i ii ab", "hiv 1 2 antibody antigen",
+                                  "hiv elisa", "hiv rapid", "hiv rapid test", "hiv card test",
+                                  "human immunodeficiency virus antibody"], "", {}, kind="qualitative")
+_add("hbsag", "HBsAg", ["hepatitis b surface antigen", "hbs ag", "hbsag screening", "hbsag rapid",
+                        "hepatitis b surface antigen hbsag", "australia antigen", "hepatitis b surface ag",
+                        "hbsag test", "hbsag elisa", "hbsag card test"], "", {}, kind="qualitative")
+_add("anti_hcv", "Anti-HCV", ["hcv antibody", "hcv antibodies", "hepatitis c antibody", "hepatitis c antibodies",
+                              "hepatitis c virus antibody", "hcv", "anti hcv antibody", "hcv ab", "hcv screening",
+                              "anti hcv total", "anti hcv screening", "hcv test", "hcv rapid", "hcv elisa"],
+     "", {}, kind="qualitative")
+_add("vdrl", "VDRL", ["vdrl test", "vdrl qualitative", "vdrl rpr", "rpr", "syphilis vdrl", "syphilis serology",
+                      "vdrl slide test", "rpr test", "vdrl screening"], "", {}, kind="qualitative")
+_add("dengue_ns1", "Dengue NS1 Antigen", ["dengue ns1", "ns1 antigen", "dengue ns1 ag", "dengue antigen ns1",
+                                          "dengue ns1 antigen test", "ns1 ag", "dengue ns1 rapid"], "", {},
+     kind="qualitative")
+_add("dengue_igm", "Dengue IgM", ["dengue igm antibody", "dengue igm antibodies", "dengue antibody igm",
+                                  "dengue igm elisa", "dengue igm rapid", "dengue igm test", "igm dengue"],
+     "", {}, kind="qualitative")
+# titres: 1:N against the cut-off printed on the report; no cut-off = unknown + review (FR-2.6)
+_add("widal_o", "Widal S. Typhi O", ["widal typhi o", "widal o", "salmonella typhi o", "typhi o", "widal o antigen",
+                                     "widal test typhi o", "widal s typhi o titre"], "", {}, kind="titre")
+_add("widal_h", "Widal S. Typhi H", ["widal typhi h", "widal h", "salmonella typhi h", "typhi h", "widal h antigen",
+                                     "widal test typhi h", "widal s typhi h titre"], "", {}, kind="titre")
+_add("widal_ah", "Widal S. Paratyphi AH", ["widal paratyphi ah", "widal ah", "salmonella paratyphi ah",
+                                           "paratyphi ah", "widal paratyphi a h", "widal s paratyphi a h",
+                                           "widal test paratyphi ah"], "", {}, kind="titre")
+_add("widal_bh", "Widal S. Paratyphi BH", ["widal paratyphi bh", "widal bh", "salmonella paratyphi bh",
+                                           "paratyphi bh", "widal paratyphi b h", "widal s paratyphi b h",
+                                           "widal test paratyphi bh"], "", {}, kind="titre")
+# quantitative serology: no registry range (assay-dependent), the printed one decides
+_add("ra_factor", "Rheumatoid Factor", ["ra factor", "rf", "rheumatoid factor quantitative", "rheumatoid factor rf",
+                                        "ra factor quantitative", "rheumatoid arthritis factor", "rf quantitative"],
+     "IU/mL", {}, eq={"u/ml": 1.0, "iu/l": 0.001})
+_add("aso", "ASO Titre", ["aso", "aso titer", "anti streptolysin o", "antistreptolysin o", "aso quantitative",
+                          "anti streptolysin o titre", "antistreptolysin o titre", "aso titre quantitative",
+                          "aso test"], "IU/mL", {}, eq={"u/ml": 1.0})
+# identity information (kind info): read, shown, never abnormal, never needs review
+_add("blood_group_abo", "Blood Group (ABO)", ["abo group", "abo blood group", "blood group abo", "abo",
+                                              "abo grouping", "abo typing", "abo type"], "", {}, kind="info")
+# names whose words collapse to one generic token once the noise word "blood" is gone ("blood group" -> {group},
+# "blood type" -> {type}) are matched on the whole printed phrase only, so "Sample Type" or "Group" never match
+_PLAIN_ALIASES: Dict[str, str] = {"blood group": "blood_group_abo", "blood grouping": "blood_group_abo",
+                                  "blood type": "blood_group_abo", "blood group type": "blood_group_abo"}
+_add("blood_group_rh", "Rh Type", ["rh factor", "rh group", "rhesus", "rhesus factor", "rh d type", "rh d",
+                                   "rh typing", "rh status", "rh d typing", "rh d factor", "rhesus type",
+                                   "rh blood group"], "", {}, kind="info")
+
 
 # ── lookup ───────────────────────────────────────────────────────────────────
 
+_SPECIMEN_ONLY_TOKENS = {frozenset({"urine"}), frozenset({"csf"}), frozenset({"urinary"})}
 _INDEX: Dict[FrozenSet[str], Analyte] = {}
 _COLLISIONS: List[Tuple[FrozenSet[str], str, str]] = []
 for _a_ in REGISTRY.values():
     for _syn in _a_.synonyms:
         _t = canon_tokens(_syn)
-        if not _t:
-            continue
+        if not _t or _t in _SPECIMEN_ONLY_TOKENS:
+            continue                 # "Urine Blood" is {urine} once the noise word "blood" is gone: not a name
         _prev = _INDEX.get(_t)
         if _prev is not None and _prev.key != _a_.key:
             _COLLISIONS.append((_t, _prev.key, _a_.key))
@@ -541,10 +699,56 @@ for _a_ in REGISTRY.values():
 _TOTAL_OK = {
     frozenset({"cholesterol"}): "cholesterol", frozenset({"bilirubin"}): "bilirubin_total",
     frozenset({"wbc"}): "wbc", frozenset({"protein"}): "total_protein", frozenset({"calcium"}): "calcium",
+    # "Total RBC Count", "Platelet Count, Total": a count is a total count (P3 T09, 4.6.3)
+    frozenset({"rbc"}): "rbc", frozenset({"platelet"}): "platelets",
 }
+
+# Specimen-only names: a bare name that means the urine / CSF variant only when the row's specimen says so
+# ("Sodium" under URINE SPOT ELECTROLYTES; the same word with no specimen is the serum analyte).
+_SPEC_INDEX: Dict[str, Dict[FrozenSet[str], Analyte]] = {}
+_SPEC_PLAIN: Dict[str, Dict[str, Analyte]] = {}
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", _strip_accents(str(text or "")).lower()).strip()
+
+
+for _a_ in REGISTRY.values():
+    if not _a_.specimen:
+        continue
+    for _b in _a_.bare:
+        _SPEC_PLAIN.setdefault(_a_.specimen, {})[_plain(_b)] = _a_
+        _bt = canon_tokens(_b)
+        if _bt:
+            _SPEC_INDEX.setdefault(_a_.specimen, {})[_bt] = _a_
+
+
+def _specimen_variant(name: str, specimen: Optional[str]) -> Optional[Analyte]:
+    """The urine / CSF analyte a bare name denotes for this specimen, if any."""
+    if specimen not in _SPEC_PLAIN:
+        return None
+    hit = _SPEC_PLAIN[specimen].get(_plain(name))
+    if hit is not None:
+        return hit
+    tokens = canon_tokens(name)
+    return _SPEC_INDEX.get(specimen, {}).get(tokens) if tokens else None
+
+
+def specimen_variant_of(analyte: Optional[Analyte], specimen: Optional[str]) -> Optional[Analyte]:
+    """The urine / CSF analyte for a blood analyte on a row of that specimen (glucose -> csf_glucose), if one exists."""
+    if analyte is None or specimen not in _SPEC_PLAIN or analyte.specimen:
+        return None
+    for variant in REGISTRY.values():
+        if variant.specimen == specimen and (analyte.display.lower() in variant.bare
+                                             or analyte.key.replace("_", " ") in variant.bare):
+            return variant
+    return None
 
 
 def _match_exact(name: str) -> Optional[Analyte]:
+    alias = _PLAIN_ALIASES.get(_plain(name))
+    if alias is not None:
+        return REGISTRY[alias]
     tokens = canon_tokens(name)
     if not tokens:
         return None
@@ -572,10 +776,26 @@ _QUALIFIER_ABBREV = {"f": "fasting", "r": "random", "t": "total", "d": "direct",
                      "tot": "total", "dir": "direct", "ind": "indirect"}
 
 
+# Qualifiers that change WHICH analyte a name denotes: never dropped as "method" notes (P3 T09, 4.6.3).
+_IDENTITY_TOKENS = frozenset({
+    "hs", "high", "direct", "indirect", "total", "free", "fasting", "random", "pp", "ionized", "abs", "pct",
+    "urine", "urinary", "csf", "spot", "24h", "24", "micro", "non", "fetal", "bound", "unbound", "ldl", "hdl", "vldl",
+    "arterial", "venous", "capillary",
+})
+
+
+# "(Method: ISE Direct)": a stated method may use a word ("direct") that elsewhere changes identity
+_EXPLICIT_METHOD = re.compile(r"(?i)\bmeth(?:od|odology)?\b|:")
+
+
+def _changes_identity(text: str) -> bool:
+    return bool(canon_tokens(text) & _IDENTITY_TOKENS)
+
+
 def _inner_explained(inner: str, outer_tokens: FrozenSet[str], found: set) -> bool:
     """Is a parenthetical a method note / a repeat of the outer name / an abbreviation of the analyte?
     (An unexplained qualifier -- "Bilirubin (Direct)", "Cholesterol (HDL)" -- must never be dropped.)"""
-    if _METHOD_WORDS.search(inner):
+    if _METHOD_WORDS.search(inner) and (_EXPLICIT_METHOD.search(inner) or not _changes_identity(inner)):
         return True
     a = _match_exact(inner)
     if a is not None:
@@ -588,11 +808,27 @@ def _inner_explained(inner: str, outer_tokens: FrozenSet[str], found: set) -> bo
     return plain in _QUALIFIER_ABBREV and _QUALIFIER_ABBREV[plain] in outer_tokens
 
 
+def _method_suffix(suffix: str) -> bool:
+    """A comma suffix that names only an assay / method ("Ultrasensitive", "Hexokinase", "Jaffe", "3rd Generation",
+    "Serum") and nothing that changes the analyte's identity."""
+    if not suffix.strip() or _changes_identity(suffix):
+        return False
+    if not canon_tokens(suffix):          # only noise words: "serum", "plasma", "blood", "level"
+        return True
+    return bool(_METHOD_WORDS.search(suffix))
+
+
 def _match_single(name: str) -> Optional[Analyte]:
     hit = _match_exact(name)
     if hit is not None:
         return hit
     text = str(name or "")
+    if "," in text:
+        head, _, tail = text.partition(",")
+        if _method_suffix(tail):
+            hit = _match_exact(head)
+            if hit is not None:
+                return hit
     inners = re.findall(r"\(([^)]*)\)", text)
     if not inners:
         return None
@@ -624,7 +860,7 @@ def _match_single(name: str) -> Optional[Analyte]:
     return None
 
 
-def match_analyte(name: str) -> Optional[Analyte]:
+def match_analyte(name: str, specimen: Optional[str] = None) -> Optional[Analyte]:
     """EXACT canonical-token-set match against the registry. No substrings.
 
     A printed name that does not match as written is retried once with its
@@ -634,6 +870,11 @@ def match_analyte(name: str) -> Optional[Analyte]:
     (HDL)") is never dropped: if the bracket is neither a method note, a repeat
     of the name nor an exact analyte name, the row stays unmatched. Alternative
     names separated by ";" ("VITAMIN B12; CYANOCOBALAMIN, SERUM") must all agree."""
+    if specimen in ("urine", "csf"):
+        # a urine / CSF row never resolves to the blood analyte when the name has a specimen variant (S5)
+        variant = _specimen_variant(name, specimen)
+        if variant is not None:
+            return variant
     hit = _match_single(name)
     if hit is not None:
         return hit
